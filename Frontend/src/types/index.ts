@@ -1,22 +1,29 @@
-// Roles del sistema — alineados con el backend (AuthController)
+// Roles base (compatibilidad) y 7 perfiles RBAC
 export type RolType = 'Administrador' | 'Trabajador' | 'Cliente';
 
-// Estados de proyecto
-export type EstadoProyecto = 'Pendiente' | 'En progreso' | 'Completado' | 'Cancelado';
+export type RolCodigo =
+  | 'gerente_general'
+  | 'jefe_desarrollo'
+  | 'desarrollador'
+  | 'rrhh'
+  | 'marketing_ventas'
+  | 'contabilidad_finanzas'
+  | 'cliente';
 
-// Estados de tarea
+export interface RolInfo {
+  id: number;
+  codigo: RolCodigo | string;
+  nombre: string;
+  tipo: 'admin' | 'trabajador' | 'cliente';
+  descripcion?: string;
+}
+
+export type EstadoProyecto = 'Pendiente' | 'En progreso' | 'En Progreso' | 'Completado' | 'Cancelado';
 export type EstadoTarea = 'Pendiente' | 'En progreso' | 'Completada';
-
-// Prioridades
 export type Prioridad = 'Alta' | 'Media' | 'Baja';
+export type EstadoAsistencia = 'Presente' | 'Tarde' | 'Tardanza' | 'Falta' | 'Ausente';
+export type EstadoCapacitacion = 'Programada' | 'En curso' | 'Finalizada' | 'Completada' | 'Cancelada';
 
-// Estados de asistencia
-export type EstadoAsistencia = 'Presente' | 'Tardanza' | 'Falta';
-
-// Estados de capacitación
-export type EstadoCapacitacion = 'Programada' | 'En curso' | 'Finalizada';
-
-// Usuario base — campos frontend (camelCase)
 export interface Usuario {
   id: string;
   nombre: string;
@@ -25,19 +32,26 @@ export interface Usuario {
   password?: string;
   telefono: string;
   rol: RolType;
+  rolId?: number;
+  rolCodigo?: RolCodigo | string;
+  rolNombre?: string;
+  rolTipo?: 'admin' | 'trabajador' | 'cliente';
+  cargo?: string;
+  area?: string;
+  clienteId?: string;
+  clienteEmpresa?: string;
   fotoPerfil?: string;
   iniciales?: string;
   estado: 'Activo' | 'Inactivo';
   fechaRegistro?: string;
+  permisos?: string[];
 }
 
-// Trabajador (extiende Usuario)
 export interface Trabajador extends Usuario {
   cargo?: string;
   area?: string;
 }
 
-// Cliente (puede ser empresa o usuario externo)
 export interface Cliente {
   id: string;
   empresa: string;
@@ -49,7 +63,14 @@ export interface Cliente {
   fechaRegistro?: string;
 }
 
-// Proyecto
+export interface ProyectoMiembro {
+  id: string;
+  nombre: string;
+  apellidos?: string;
+  cargo?: string;
+  rolEnProyecto?: string;
+}
+
 export interface Proyecto {
   id: string;
   nombre: string;
@@ -63,24 +84,27 @@ export interface Proyecto {
   fechaInicio: string;
   fechaLimite: string;
   presupuesto?: number;
+  miembros?: ProyectoMiembro[];
+  miembrosIds?: string[];
 }
 
-// Sprint / Fase SCRUM
 export type EstadoSprint = 'Planificado' | 'Activo' | 'Completado';
 
 export interface Sprint {
   id: string;
-  nombre: string;        // "Sprint 1", "Sprint 2", etc.
-  objetivo: string;      // Sprint goal
+  nombre: string;
+  objetivo: string;
   proyectoId: string;
   proyecto: string;
   fechaInicio: string;
   fechaFin: string;
   estado: EstadoSprint;
-  velocidad?: number;    // story points completados
+  velocidad?: number;
 }
 
-// Tarea extendida con campos SCRUM
+export type FaseTarea = 'Backlog' | 'Por hacer' | 'En progreso' | 'En revisión' | 'Hecho';
+export type TipoTarea = 'Historia' | 'Bug' | 'Tarea' | 'Épica' | 'Subtarea';
+
 export interface Tarea {
   id: string;
   titulo: string;
@@ -93,41 +117,40 @@ export interface Tarea {
   estado: EstadoTarea;
   fechaCreacion: string;
   fechaLimite: string;
-  // ── Campos SCRUM nuevos ──
   sprintId?: string;
   sprint?: string;
   fase?: FaseTarea;
-  repositorio?: string;    // URL del repo (obligatorio)
-  feature?: string;        // rama / feature en la que trabaja (obligatorio)
-  storyPoints?: number;    // puntos de estimación
+  repositorio?: string;
+  feature?: string;
+  storyPoints?: number;
   tipo?: TipoTarea;
   etiquetas?: string[];
   comentarios?: number;
+  visibleCliente?: boolean;
 }
 
-// Fases dentro de un sprint (columnas Kanban)
-export type FaseTarea =
-  | 'Backlog'
-  | 'Por hacer'
-  | 'En progreso'
-  | 'En revisión'
-  | 'Hecho';
-
-// Tipo de tarea
-export type TipoTarea = 'Historia' | 'Bug' | 'Tarea' | 'Épica' | 'Subtarea';
-
-// Asistencia
 export interface Asistencia {
   id: string;
   trabajadorId: string;
   trabajador: string;
+  cargo?: string;
+  area?: string;
   fecha: string;
   horaEntrada: string;
   horaSalida?: string;
   estado: EstadoAsistencia;
+  observaciones?: string;
 }
 
-// Capacitación
+export interface CapacitacionParticipante {
+  id: string;
+  usuarioId: string;
+  nombre: string;
+  email: string;
+  rol: string;
+  asistenciaEstado: 'Pendiente' | 'Asistió' | 'Ausente' | 'Justificado';
+}
+
 export interface Capacitacion {
   id: string;
   nombre: string;
@@ -142,7 +165,6 @@ export interface Capacitacion {
   ubicacion: string;
 }
 
-// Recordatorio
 export interface Recordatorio {
   id: string;
   titulo: string;
@@ -154,7 +176,6 @@ export interface Recordatorio {
   usuarioId: string;
 }
 
-// Notificación
 export interface Notificacion {
   id: string;
   titulo: string;
@@ -164,32 +185,63 @@ export interface Notificacion {
   tipo: 'info' | 'success' | 'warning' | 'error';
 }
 
-// Context de autenticación
+export interface MovimientoFinanciero {
+  id: string;
+  proyectoId?: string;
+  proyectoNombre?: string;
+  tipo: 'Ingreso' | 'Egreso';
+  categoria: string;
+  descripcion: string;
+  monto: number;
+  fecha: string;
+  estado: 'Pendiente' | 'Pagado' | 'Anulado';
+  registradoNombre?: string;
+}
+
+export interface ResumenFinanciero {
+  totalIngresos: number;
+  totalEgresos: number;
+  balanceNeto: number;
+  porCobrar: number;
+  presupuestoTotal: number;
+}
+
+export interface SolicitudComercial {
+  id: string;
+  clienteId?: string;
+  clienteNombre?: string;
+  titulo: string;
+  descripcion: string;
+  montoEstimado?: number;
+  estado: 'Nueva' | 'En Evaluación' | 'Propuesta Enviada' | 'Aprobada' | 'Rechazada';
+  responsableId?: string;
+  responsableNombre?: string;
+  createdAt?: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  usuarioNombre: string;
+  usuarioRol: string;
+  accion: string;
+  modulo: string;
+  registroId?: number;
+  detalle?: string;
+  createdAt: string;
+}
+
 export interface AuthContextType {
   user: Usuario | null;
   login: (email: string, password: string) => Promise<boolean>;
   logout: () => void;
   register: (userData: Partial<Usuario> & { confirmarPassword: string }) => Promise<boolean>;
   updateUser: (userData: Partial<Usuario>) => Promise<void>;
+  refreshUser: () => Promise<void>;
+  can: (permiso: string) => boolean;
+  canAny: (permisos: string[]) => boolean;
   isAuthenticated: boolean;
 }
 
-// RegistroFormData
-export interface RegistroFormData {
-  nombre: string;
-  apellidos: string;
-  email: string;
-  password: string;
-  confirmarPassword: string;
-  telefono: string;
-  rol: 'Trabajador' | 'Cliente';
-  cargo?: string;
-  area?: string;
-  empresa?: string;
-  fotoPerfil?: File | null;
-}
-
-// Tooltip genérico para Recharts
 export interface ChartTooltipProps {
   active?: boolean;
   payload?: Array<{
@@ -200,21 +252,31 @@ export interface ChartTooltipProps {
   label?: string;
 }
 
-// Respuesta de la API de login
 export interface LoginResponse {
   token: string;
   user: Usuario;
 }
 
-// --- API Response Types (snake_case, from backend) ---
+// --- API Response Types ---
 
 export interface UsuarioApi {
   id: number;
   nombre: string;
+  apellidos?: string | null;
   email: string;
   rol: string;
+  rol_id?: number | null;
+  rol_codigo?: string | null;
+  rol_nombre?: string | null;
+  rol_tipo?: 'admin' | 'trabajador' | 'cliente' | null;
   telefono: string | null;
+  cargo?: string | null;
+  area?: string | null;
+  cliente_id?: number | null;
+  cliente_empresa?: string | null;
+  foto_perfil?: string | null;
   estado: string;
+  permisos?: string[];
   created_at?: string;
   updated_at?: string;
 }
@@ -238,13 +300,16 @@ export interface ProyectoApi {
   cliente_id: number;
   responsable_id: number;
   estado: string;
+  progreso?: number;
   fecha_inicio: string;
-  fecha_limite: string;
+  fecha_limite?: string;
+  fecha_fin_estimada?: string;
   presupuesto?: number;
   created_at?: string;
   updated_at?: string;
   cliente?: { nombre_empresa: string };
   responsable?: { nombre: string };
+  miembros?: Array<{ id: number; nombre: string; apellidos?: string; cargo?: string; rol_en_proyecto?: string }>;
 }
 
 export interface TareaApi {
@@ -252,57 +317,68 @@ export interface TareaApi {
   titulo: string;
   descripcion: string;
   proyecto_id: number;
-  responsable_id: number;
+  sprint_id?: number | null;
+  responsable_id?: number;
+  asignado_a?: number | null;
   prioridad: string;
   estado: string;
-  fecha_creacion: string;
-  fecha_limite: string;
+  fase?: string;
+  tipo?: string;
+  repositorio?: string | null;
+  feature?: string | null;
+  story_points?: number | null;
+  etiquetas?: string | null;
+  visible_cliente?: number | boolean;
+  fecha_creacion?: string;
+  fecha_limite?: string;
+  fecha_vencimiento?: string;
+  created_at?: string;
+  proyecto_nombre?: string;
+  sprint_nombre?: string;
+  asignado_nombre?: string;
   proyecto?: { nombre: string };
   responsable?: { nombre: string };
 }
 
 export interface AsistenciaApi {
   id: number;
-  trabajador_id: number;
+  trabajador_id?: number;
+  usuario_id?: number;
   fecha: string;
   hora_entrada: string;
   hora_salida: string | null;
   estado: string;
+  observaciones?: string | null;
+  usuario_nombre?: string;
+  usuario_cargo?: string | null;
+  usuario_area?: string | null;
   trabajador?: { nombre: string };
 }
 
 export interface CapacitacionApi {
   id: number;
-  nombre: string;
-  descripcion: string;
+  nombre?: string;
+  tema?: string;
+  descripcion?: string;
   instructor: string;
   fecha: string;
   hora: string;
-  duracion: string;
+  duracion?: string;
   participantes_ids?: number[];
   estado: string;
-  ubicacion: string;
+  ubicacion?: string;
   numero_participantes?: number;
+  total_participantes?: number;
 }
 
-export interface ApiResponse<T> {
-  success: boolean;
-  message: string;
-  data: T;
-}
-
-// Dashboard response structure (from DashboardController)
 export interface DashboardResumen {
   total_usuarios: number;
   total_clientes: number;
   total_proyectos: number;
   tareas_pendientes: number;
-  presupuesto_total: number;
-}
-
-export interface GraficoItem {
-  name: string;
-  value: number;
+  presupuesto_total?: number;
+  ingresos_totales?: number;
+  egresos_totales?: number;
 }
 
 export interface EstadoCount {
@@ -314,6 +390,7 @@ export interface DashboardGraficos {
   proyectos_por_estado: EstadoCount[];
   tareas_por_estado: EstadoCount[];
   asistencias_hoy: EstadoCount[];
+  tareas_por_mes?: { mes: string; tareas: number }[];
 }
 
 export interface CapacitacionProximaApi {
@@ -326,13 +403,14 @@ export interface CapacitacionProximaApi {
 }
 
 export interface DashboardDataApi {
+  scope?: string;
   resumen: DashboardResumen;
   graficos: DashboardGraficos;
   proximas_capacitaciones: CapacitacionProximaApi[];
 }
 
-// Estadísticas del dashboard (frontend format)
 export interface DashboardStats {
+  scope?: string;
   proyectosTotales: number;
   proyectosActivos: number;
   tareasPendientes: number;
@@ -341,6 +419,9 @@ export interface DashboardStats {
   trabajadoresTotal: number;
   asistenciasHoy: number;
   capacitacionesTotal: number;
+  presupuestoTotal?: number;
+  ingresosTotales?: number;
+  egresosTotales?: number;
   proyectosPorEstado: { name: string; value: number }[];
   tareasPorMes: { mes: string; tareas: number }[];
   proyectosRecientes: Proyecto[];
@@ -367,14 +448,7 @@ export interface ActividadItem {
   sub: string;
 }
 
-// Formulario de creación/edición de cliente
 export type ClienteForm = Omit<Cliente, 'id' | 'fechaRegistro'>;
-
-// Formulario de creación/edición de proyecto
 export type ProyectoForm = Omit<Proyecto, 'id' | 'cliente' | 'responsable'>;
-
-// Formulario de creación/edición de tarea
 export type TareaForm = Omit<Tarea, 'id' | 'proyecto' | 'responsable'>;
-
-// Formulario de creación/edición de capacitación
 export type CapacitacionForm = Omit<Capacitacion, 'id' | 'numeroParticipantes'>;

@@ -7,6 +7,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { tc } from '../utils/themeClasses';
+import { mensajesService } from '../services/api';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Tipos
@@ -36,28 +37,11 @@ interface Contacto {
   iniciales: string;
 }
 
-const CONTACTOS_DEFAULT: Contacto[] = [
-  { id: '1', nombre: 'Administrador CODAINI', rol: 'Administrador', iniciales: 'AC' },
-  { id: '2', nombre: 'Juan Pérez', rol: 'Trabajador', iniciales: 'JP' },
-  { id: '3', nombre: 'María Gómez', rol: 'Trabajadora', iniciales: 'MG' },
-  { id: '4', nombre: 'Carlos Cliente', rol: 'Cliente', iniciales: 'CC' },
-];
-
 const CANAL_GENERAL = 'todos';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ────────────────────────────────────────────────────────────────────────────
-function loadMensajes(): Mensaje[] {
-  try {
-    return JSON.parse(localStorage.getItem('codaini_messages') || '[]');
-  } catch { return []; }
-}
-
-function saveMensajes(msgs: Mensaje[]) {
-  localStorage.setItem('codaini_messages', JSON.stringify(msgs));
-}
-
 function loadIAHistory(): MensajeIA[] {
   try {
     return JSON.parse(localStorage.getItem('ia_chat_history') || '[]');
@@ -253,50 +237,58 @@ const APIKeyPanel: React.FC<{ onSave: (key: string) => void }> = ({ onSave }) =>
 };
 
 // ────────────────────────────────────────────────────────────────────────────
-// PESTAÑA: Chat General
+// PESTAÑA: Chat General (Persistente en BD)
 // ────────────────────────────────────────────────────────────────────────────
 const ChatGeneral: React.FC = () => {
   const { user } = useAuth();
-  const [mensajes, setMensajes] = useState<Mensaje[]>(loadMensajes);
+  const [mensajes, setMensajes] = useState<Mensaje[]>([]);
+  const [contactos, setContactos] = useState<Contacto[]>([]);
   const [canalActivo, setCanalActivo] = useState<string>(CANAL_GENERAL);
   const [input, setInput] = useState('');
-  const [showContactos, setShowContactos] = useState(false);
+  const [enviando, setEnviando] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const contactos = CONTACTOS_DEFAULT.filter(
-    (c) => c.id !== user?.id && c.nombre !== `${user?.nombre} ${user?.apellidos || ''}`.trim()
-  );
+  useEffect(() => {
+    mensajesService.getContactos()
+      .then((data) => setContactos(data))
+      .catch(() => setContactos([]));
+  }, []);
 
-  const mensajesFiltrados = mensajes.filter((m) => {
-    if (canalActivo === CANAL_GENERAL) return m.paraId === CANAL_GENERAL;
-    return (
-      (m.deId === user?.id && m.paraId === canalActivo) ||
-      (m.deId === canalActivo && m.paraId === user?.id)
-    );
-  });
+  useEffect(() => {
+    let active = true;
+    const cargar = () => {
+      mensajesService.getMensajes(canalActivo)
+        .then((data) => {
+          if (active) setMensajes(data);
+        })
+        .catch(() => {});
+    };
+    cargar();
+    const timer = setInterval(cargar, 6000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [canalActivo]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [mensajesFiltrados.length]);
+  }, [mensajes.length]);
 
-  const enviar = () => {
+  const enviar = async () => {
     const texto = input.trim();
-    if (!texto) return;
-    const nuevo: Mensaje = {
-      id: genId(),
-      deId: user?.id || '0',
-      de: `${user?.nombre || ''} ${user?.apellidos || ''}`.trim(),
-      deRol: user?.rol || '',
-      paraId: canalActivo,
-      contenido: texto,
-      fecha: new Date().toISOString(),
-      leido: false,
-    };
-    const updated = [...mensajes, nuevo];
-    setMensajes(updated);
-    saveMensajes(updated);
-    setInput('');
+    if (!texto || enviando) return;
+    setEnviando(true);
+    try {
+      const nuevo = await mensajesService.enviar(canalActivo === CANAL_GENERAL ? null : canalActivo, texto);
+      setMensajes((prev) => [...prev, nuevo]);
+      setInput('');
+    } finally {
+      setEnviando(false);
+    }
   };
+
+  const mensajesFiltrados = mensajes;
 
   const getNombreCanal = () => {
     if (canalActivo === CANAL_GENERAL) return '# Canal General';

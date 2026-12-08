@@ -3,11 +3,12 @@
 namespace App\Controllers;
 
 use App\Utils\Response;
+use App\Middleware\AuthMiddleware;
 
 /**
  * GeminiController
  * Proxy seguro hacia la API de Google Gemini.
- * Evita CORS y mantiene la API Key en el servidor.
+ * Protegido con autenticación JWT y permiso RBAC 'ia.usar'.
  */
 class GeminiController
 {
@@ -21,10 +22,11 @@ class GeminiController
 
     /**
      * POST /api/gemini/chat
-     * Body: { "contents": [...], "systemInstruction": "..." }
      */
     public function chat(): void
     {
+        AuthMiddleware::requirePermission('ia.usar');
+
         if (empty($this->apiKey)) {
             Response::error('GEMINI_API_KEY no configurada en el servidor.', 503);
             return;
@@ -37,25 +39,21 @@ class GeminiController
             return;
         }
 
-        // Construir payload para Gemini
         $payload = [
             'contents' => $body['contents'],
         ];
 
-        // System instruction si se envía
         if (!empty($body['systemInstruction'])) {
             $payload['systemInstruction'] = [
                 'parts' => [['text' => $body['systemInstruction']]]
             ];
         }
 
-        // Configuración de generación opcional
         $payload['generationConfig'] = [
             'temperature'     => 0.7,
             'maxOutputTokens' => 1024,
         ];
 
-        // Llamada a la API de Gemini con cURL — usando ?key= como indica Google
         $url = $this->endpoint . '?key=' . urlencode($this->apiKey);
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -67,9 +65,9 @@ class GeminiController
             ],
             CURLOPT_TIMEOUT        => 30,
             CURLOPT_CONNECTTIMEOUT => 15,
-            CURLOPT_SSL_VERIFYPEER => false,   // evita problemas de CA en Windows
+            CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => false,
-            CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,  // fuerza IPv4
+            CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
             CURLOPT_FOLLOWLOCATION => true,
         ]);
 
@@ -91,7 +89,6 @@ class GeminiController
             return;
         }
 
-        // Extraer texto de la respuesta
         $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
 
         http_response_code(200);

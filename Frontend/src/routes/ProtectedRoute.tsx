@@ -5,16 +5,30 @@ import { useAuth } from '../context/AuthContext';
 interface ProtectedRouteProps {
   children: React.ReactNode;
   allowedRoles?: string[];
+  requiredPermissions?: string[];
 }
 
-const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
-  const { isAuthenticated, user } = useAuth();
+const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
+  children,
+  allowedRoles,
+  requiredPermissions,
+}) => {
+  const { isAuthenticated, user, canAny } = useAuth();
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
 
-  if (allowedRoles && user && !allowedRoles.includes(user.rol)) {
+  if (requiredPermissions && requiredPermissions.length > 0 && !canAny(requiredPermissions)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (
+    allowedRoles &&
+    user &&
+    !allowedRoles.includes(user.rol) &&
+    !(user.rolCodigo && allowedRoles.includes(user.rolCodigo))
+  ) {
     return <Navigate to="/dashboard" replace />;
   }
 

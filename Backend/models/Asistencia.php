@@ -20,14 +20,14 @@ class Asistencia
             SELECT 
                 a.id, a.usuario_id, a.fecha, a.hora_entrada, a.hora_salida,
                 a.estado, a.observaciones, a.created_at,
-                u.nombre AS usuario_nombre, u.email AS usuario_email
+                CONCAT(u.nombre, IF(u.apellidos IS NOT NULL AND u.apellidos != '', CONCAT(' ', u.apellidos), '')) AS usuario_nombre,
+                u.email AS usuario_email, u.cargo AS usuario_cargo, u.area AS usuario_area
             FROM asistencias a
             INNER JOIN usuarios u ON a.usuario_id = u.id
         ";
 
         if ($fecha !== null) {
-            $sql .= " WHERE a.fecha = :fecha";
-            $sql .= " ORDER BY a.hora_entrada ASC";
+            $sql .= " WHERE a.fecha = :fecha ORDER BY a.hora_entrada ASC";
             $stmt = $this->db->prepare($sql);
             $stmt->execute([':fecha' => $fecha]);
             return $stmt->fetchAll();
@@ -40,10 +40,15 @@ class Asistencia
     public function getByUsuario(int $usuarioId): array
     {
         $sql = "
-            SELECT id, usuario_id, fecha, hora_entrada, hora_salida, estado, observaciones, created_at
-            FROM asistencias
-            WHERE usuario_id = :usuario_id
-            ORDER BY fecha DESC
+            SELECT 
+                a.id, a.usuario_id, a.fecha, a.hora_entrada, a.hora_salida,
+                a.estado, a.observaciones, a.created_at,
+                CONCAT(u.nombre, IF(u.apellidos IS NOT NULL AND u.apellidos != '', CONCAT(' ', u.apellidos), '')) AS usuario_nombre,
+                u.cargo AS usuario_cargo, u.area AS usuario_area
+            FROM asistencias a
+            INNER JOIN usuarios u ON a.usuario_id = u.id
+            WHERE a.usuario_id = :usuario_id
+            ORDER BY a.fecha DESC
         ";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([':usuario_id' => $usuarioId]);
@@ -59,9 +64,9 @@ class Asistencia
         return $result ?: null;
     }
 
-    public function marcarEntrada(int $usuarioId, string $horaEntrada, string $estado = 'Presente', ?string $observaciones = null): int
+    public function marcarEntrada(int $usuarioId, string $horaEntrada, string $estado = 'Presente', ?string $observaciones = null, ?string $fecha = null): int
     {
-        $fecha = date('Y-m-d');
+        $fecha = $fecha ?: date('Y-m-d');
         $sql = "
             INSERT INTO asistencias (usuario_id, fecha, hora_entrada, estado, observaciones)
             VALUES (:usuario_id, :fecha, :hora_entrada, :estado, :observaciones)
@@ -82,9 +87,9 @@ class Asistencia
         return (int)$this->db->lastInsertId();
     }
 
-    public function marcarSalida(int $usuarioId, string $horaSalida): bool
+    public function marcarSalida(int $usuarioId, string $horaSalida, ?string $fecha = null): bool
     {
-        $fecha = date('Y-m-d');
+        $fecha = $fecha ?: date('Y-m-d');
         $sql = "
             UPDATE asistencias 
             SET hora_salida = :hora_salida 
@@ -93,8 +98,8 @@ class Asistencia
         $stmt = $this->db->prepare($sql);
         return $stmt->execute([
             ':hora_salida' => $horaSalida,
-            ':usuario_id'   => $usuarioId,
-            ':fecha'        => $fecha,
+            ':usuario_id'  => $usuarioId,
+            ':fecha'       => $fecha,
         ]);
     }
 }

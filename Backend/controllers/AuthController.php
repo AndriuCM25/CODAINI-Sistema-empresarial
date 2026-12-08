@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Models\Usuario;
 use App\Utils\JWT;
 use App\Utils\Response;
+use App\Utils\Audit;
 use App\Middleware\AuthMiddleware;
 
 class AuthController
@@ -17,7 +18,6 @@ class AuthController
     }
 
     /**
-     * Endpoint de inicio de sesión
      * POST /api/auth/login
      */
     public function login(): void
@@ -33,7 +33,7 @@ class AuthController
 
         $user = $this->usuarioModel->findByEmail($email);
 
-        if (!$user) {
+        if (!$user || !password_verify($password, $user['password_hash'])) {
             Response::error('Credenciales incorrectas.', 401);
         }
 
@@ -41,22 +41,28 @@ class AuthController
             Response::forbidden('Esta cuenta se encuentra inactiva. Contacta al administrador.');
         }
 
-        if (!password_verify($password, $user['password_hash'])) {
-            Response::error('Credenciales incorrectas.', 401);
-        }
+        $rolId = $user['rol_id'] ? (int)$user['rol_id'] : match ($user['rol']) {
+            'Administrador' => 1,
+            'Cliente'       => 7,
+            default         => 3,
+        };
+        $permisos = $this->usuarioModel->getPermisosByRolId($rolId);
 
-        // Generar JWT
         $payload = [
-            'id'     => (int)$user['id'],
-            'nombre' => $user['nombre'],
-            'email'  => $user['email'],
-            'rol'    => $user['rol']
+            'id'         => (int)$user['id'],
+            'nombre'     => $user['nombre'],
+            'email'      => $user['email'],
+            'rol'        => $user['rol'],
+            'rol_codigo' => $user['rol_codigo'] ?? null,
         ];
 
         $token = JWT::generate($payload);
 
-        // Ocultar hash de contraseña
         unset($user['password_hash']);
+        $user['rol_id'] = $rolId;
+        $user['permisos'] = $permisos;
+
+        Audit::log((int)$user['id'], 'LOGIN', 'auth', (int)$user['id'], 'Inicio de sesión exitoso');
 
         Response::success([
             'token' => $token,
@@ -65,7 +71,6 @@ class AuthController
     }
 
     /**
-     * Obtener perfil del usuario autenticado
      * GET /api/auth/me
      */
     public function me(): void
@@ -78,11 +83,11 @@ class AuthController
         }
 
         unset($user['password_hash']);
+        $user['permisos'] = $authUser['permisos'] ?? [];
         Response::success($user, 'Perfil obtenido correctamente');
     }
 
     /**
-     * Endpoint de salud del servidor
      * GET /api/health
      */
     public function health(): void
@@ -91,12 +96,11 @@ class AuthController
             'status'    => 'online',
             'sistema'   => 'CODAINI - Sistema Empresarial API',
             'timestamp' => date('Y-m-d H:i:s'),
-            'version'   => '1.0.0'
+            'version'   => '2.0.0'
         ], 'API CODAINI en funcionamiento');
     }
 
     /**
-     * Actualizar perfil del usuario autenticado
      * PUT /api/profile
      */
     public function updateProfile(): void
@@ -112,16 +116,23 @@ class AuthController
         }
 
         $updateData = [];
-        if (isset($input['nombre']) || isset($input['apellidos'])) {
-            $nombre = trim($input['nombre'] ?? '');
-            $apellidos = trim($input['apellidos'] ?? '');
-            $nombreCompleto = trim($nombre . ' ' . $apellidos);
-            if (!empty($nombreCompleto)) {
-                $updateData['nombre'] = $nombreCompleto;
+        if (isset($input['nombre'])) {
+            $nombre = trim($input['nombre']);
+            if (!empty($nombre)) {
+                $updateData['nombre'] = $nombre;
             }
         }
-        if (isset($input['telefono'])) {
-            $updateData['telefono'] = trim($input['telefono']);
+        if (array_key_exists('apellidos', $input)) {
+            $updateData['apellidos'] = trim((string)$input['apellidos']);
+        }
+        if (array_key_exists('telefono', $input)) {
+            $updateData['telefono'] = trim((string)$input['telefono']);
+        }
+        if (array_key_exists('fotoPerfil', $input) || array_key_exists('foto_perfil', $input)) {
+            $foto = $input['fotoPerfil'] ?? $input['foto_perfil'];
+            if (is_string($foto) && (str_starts_with($foto, 'data:image/') || $foto === '')) {
+                $updateData['foto_perfil'] = $foto ?: null;
+            }
         }
         if (!empty($input['password'])) {
             if (strlen($input['password']) < 6) {
@@ -132,27 +143,27 @@ class AuthController
 
         if (!empty($updateData)) {
             $this->usuarioModel->update($id, $updateData);
+            Audit::log($id, 'UPDATE_PROFILE', 'perfil', $id, 'Actualización de datos de perfil');
         }
 
         $userActualizado = $this->usuarioModel->findById($id);
         unset($userActualizado['password_hash']);
+        $userActualizado['permisos'] = $authUser['permisos'] ?? [];
 
         Response::success($userActualizado, 'Perfil actualizado correctamente');
     }
 
     /**
-     * Registro de nuevo usuario
-     * POST /api/auth/register
+     * POST /api/auth/register (Protegido: solo usuarios con permiso usuarios.crear)
      */
     public function register(): void
     {
+        $authUser = AuthMiddleware::requirePermission('usuarios.crear');
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
 
         $nombre = trim($input['nombre'] ?? '');
         $email = trim($input['email'] ?? '');
         $password = $input['password'] ?? '';
-        $rol = $input['rol'] ?? 'Trabajador';
-        $telefono = trim($input['telefono'] ?? '');
 
         if (empty($nombre) || empty($email) || empty($password)) {
             Response::error('Los campos nombre, email y contraseña son obligatorios.', 422);
@@ -170,27 +181,24 @@ class AuthController
             Response::error('El correo electrónico ya está registrado en la plataforma.', 409);
         }
 
-        $userId = $this->usuarioModel->create([
-            'nombre'   => $nombre,
-            'email'    => $email,
-            'password' => $password,
-            'rol'      => in_array($rol, ['Administrador', 'Trabajador', 'Cliente']) ? $rol : 'Trabajador',
-            'telefono' => $telefono ?: null,
-            'estado'   => 'Activo'
-        ]);
+        $resolved = $this->usuarioModel->resolveRole($input);
+        if ($resolved['rol_id'] === 1 && ($authUser['rol_codigo'] ?? '') !== 'gerente_general') {
+            Response::forbidden('Solo el Gerente General puede crear cuentas de Administrador.');
+        }
 
+        $userId = $this->usuarioModel->create($input);
         $nuevoUsuario = $this->usuarioModel->findById($userId);
+
+        Audit::log($authUser['id'], 'CREATE', 'usuarios', $userId, "Usuario registrado: {$email}");
 
         Response::success($nuevoUsuario, 'Usuario registrado con éxito', 201);
     }
 
     /**
-     * Cierre de sesión (invalidación lógica de cliente)
      * POST /api/auth/logout
      */
     public function logout(): void
     {
-        // En arquitecturas JWT sin blacklist en Redis, el cliente elimina el token del almacenamiento local.
         Response::success(null, 'Sesión finalizada exitosamente.');
     }
 }

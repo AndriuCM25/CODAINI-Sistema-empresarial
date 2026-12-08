@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Models\Proyecto;
 use App\Utils\Response;
+use App\Utils\Audit;
 use App\Middleware\AuthMiddleware;
 
 class ProyectoController
@@ -16,24 +17,29 @@ class ProyectoController
     }
 
     /**
-     * Listar todos los proyectos
      * GET /api/proyectos
      */
     public function index(): void
     {
-        AuthMiddleware::authenticate();
-        $proyectos = $this->proyectoModel->getAll();
+        $user = AuthMiddleware::requireAnyPermission(['proyectos.ver_todos', 'proyectos.ver_propios']);
+        $includePresupuesto = AuthMiddleware::hasPermission($user, 'proyectos.ver_presupuesto');
+
+        $proyectos = $this->proyectoModel->getAll($user, $includePresupuesto);
         Response::success($proyectos);
     }
 
     /**
-     * Obtener proyecto por ID
      * GET /api/proyectos/{id}
      */
     public function show(int $id): void
     {
-        AuthMiddleware::authenticate();
-        $proyecto = $this->proyectoModel->findById($id);
+        $user = AuthMiddleware::requireAnyPermission(['proyectos.ver_todos', 'proyectos.ver_propios']);
+        if (!$this->proyectoModel->canUserAccess($user, $id)) {
+            Response::forbidden('No tienes acceso a este proyecto.');
+        }
+
+        $includePresupuesto = AuthMiddleware::hasPermission($user, 'proyectos.ver_presupuesto');
+        $proyecto = $this->proyectoModel->findById($id, $includePresupuesto);
 
         if (!$proyecto) {
             Response::notFound('Proyecto no encontrado.');
@@ -43,19 +49,17 @@ class ProyectoController
     }
 
     /**
-     * Crear nuevo proyecto
      * POST /api/proyectos
      */
     public function store(): void
     {
-        AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requirePermission('proyectos.crear');
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
 
         $nombre = trim($input['nombre'] ?? '');
         $clienteId = !empty($input['cliente_id']) ? (int)$input['cliente_id'] : null;
         $fechaInicio = !empty($input['fecha_inicio']) ? $input['fecha_inicio'] : date('Y-m-d');
 
-        // Si no se proporcionó cliente_id pero viene cliente (nombre), buscarlo
         if (empty($clienteId) && !empty($input['cliente'])) {
             $clienteNombre = trim($input['cliente']);
             $db = \App\Config\Database::getConnection();
@@ -67,7 +71,6 @@ class ProyectoController
             }
         }
 
-        // Si aún no hay cliente_id, asignar el primer cliente registrado
         if (empty($clienteId)) {
             $primerCliente = \App\Config\Database::getConnection()->query("SELECT id FROM clientes ORDER BY id ASC LIMIT 1")->fetch();
             if ($primerCliente) {
@@ -75,7 +78,6 @@ class ProyectoController
             }
         }
 
-        // Si viene responsable por nombre y no responsable_id
         if (empty($input['responsable_id']) && !empty($input['responsable'])) {
             $respNombre = trim($input['responsable']);
             $db = \App\Config\Database::getConnection();
@@ -98,18 +100,19 @@ class ProyectoController
         }
 
         $id = $this->proyectoModel->create($input);
-        $proyecto = $this->proyectoModel->findById($id);
+        $proyecto = $this->proyectoModel->findById($id, AuthMiddleware::hasPermission($user, 'proyectos.ver_presupuesto'));
+
+        Audit::log($user['id'], 'CREATE', 'proyectos', $id, "Creó proyecto {$nombre}");
 
         Response::success($proyecto, 'Proyecto creado exitosamente', 201);
     }
 
     /**
-     * Actualizar proyecto
      * PUT /api/proyectos/{id}
      */
     public function update(int $id): void
     {
-        AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requirePermission('proyectos.editar');
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $proyecto = $this->proyectoModel->findById($id);
@@ -117,19 +120,24 @@ class ProyectoController
             Response::notFound('Proyecto no encontrado.');
         }
 
+        if (!isset($input['fecha_fin_estimada']) && isset($input['fecha_limite'])) {
+            $input['fecha_fin_estimada'] = $input['fecha_limite'];
+        }
+
         $this->proyectoModel->update($id, $input);
-        $actualizado = $this->proyectoModel->findById($id);
+        $actualizado = $this->proyectoModel->findById($id, AuthMiddleware::hasPermission($user, 'proyectos.ver_presupuesto'));
+
+        Audit::log($user['id'], 'UPDATE', 'proyectos', $id, "Actualizó proyecto #{$id}");
 
         Response::success($actualizado, 'Proyecto modificado con éxito');
     }
 
     /**
-     * Eliminar proyecto
      * DELETE /api/proyectos/{id}
      */
     public function delete(int $id): void
     {
-        AuthMiddleware::authorize(['Administrador']);
+        $user = AuthMiddleware::requirePermission('proyectos.eliminar');
         $proyecto = $this->proyectoModel->findById($id);
 
         if (!$proyecto) {
@@ -137,6 +145,8 @@ class ProyectoController
         }
 
         $this->proyectoModel->delete($id);
+        Audit::log($user['id'], 'DELETE', 'proyectos', $id, "Eliminó proyecto {$proyecto['nombre']}");
+
         Response::success(null, 'Proyecto eliminado correctamente');
     }
 }

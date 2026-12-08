@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { Usuario, RolType } from '../types';
-import { usuariosService } from '../services/api';
+import { Usuario, RolInfo, Cliente } from '../types';
+import { usuariosService, rolesService, clientesService } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import Badge from '../components/ui/Badge';
 import SearchBar from '../components/ui/SearchBar';
 import Avatar from '../components/ui/Avatar';
@@ -13,134 +14,156 @@ import { tc } from '../utils/themeClasses';
 import { useTheme } from '../context/ThemeContext';
 import {
   UserPlus, User, Mail, Phone, Lock, Eye, EyeOff,
-  HardHat, Building2, Shield, Trash2, UserCheck, UserX,
+  HardHat, Trash2, UserCheck, UserX, Edit,
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { getSwalConfig, getSwalDeleteConfig } from '../utils/swalTheme';
 
-interface NuevoUsuarioForm {
+interface UsuarioFormState {
   nombre: string;
   apellidos: string;
   email: string;
   telefono: string;
   password: string;
   confirmarPassword: string;
-  rol: RolType | '';
+  rolId: string;
   cargo: string;
   area: string;
+  clienteId: string;
 }
 
-const rolOpciones: { valor: RolType; label: string; icon: React.ReactNode; desc: string }[] = [
-  { valor: 'Administrador', label: 'Administrador', icon: <Shield className="w-5 h-5" />,   desc: 'Acceso total al sistema' },
-  { valor: 'Trabajador',    label: 'Trabajador',    icon: <HardHat className="w-5 h-5" />,   desc: 'Proyectos, tareas y asistencia' },
-  { valor: 'Cliente',       label: 'Cliente',       icon: <Building2 className="w-5 h-5" />, desc: 'Solo vista de sus proyectos' },
-];
-
-const defaultForm: NuevoUsuarioForm = {
+const defaultForm: UsuarioFormState = {
   nombre: '', apellidos: '', email: '', telefono: '',
-  password: '', confirmarPassword: '', rol: '',
-  cargo: '', area: '',
+  password: '', confirmarPassword: '', rolId: '',
+  cargo: '', area: '', clienteId: '',
 };
 
 const Usuarios: React.FC = () => {
   const { isDark } = useTheme();
-  const [searchTerm, setSearchTerm]   = useState('');
-  const [modalOpen, setModalOpen]     = useState(false);
-  const [form, setForm]               = useState<NuevoUsuarioForm>(defaultForm);
-  const [showPass, setShowPass]       = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [usuarios, setUsuarios]       = useState<Usuario[]>([]);
-  const [filtered, setFiltered]       = useState<Usuario[]>([]);
-  const [isLoading, setIsLoading]     = useState(true);
+  const { user: currentUser, can } = useAuth();
+  const canCreate = can('usuarios.crear');
+  const canEdit = can('usuarios.editar');
+  const canDelete = can('usuarios.eliminar');
+  const isGerenteGeneral = currentUser?.rolCodigo === 'gerente_general' || currentUser?.rol === 'Administrador';
 
-  useEffect(() => {
-    const fetchUsuarios = async () => {
-      try {
-        const data = await usuariosService.getAll();
-        setUsuarios(data);
-        setFiltered(data);
-      } catch {
-        setUsuarios([]);
-        setFiltered([]);
-      } finally {
-        setIsLoading(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editando, setEditando] = useState<Usuario | null>(null);
+  const [form, setForm] = useState<UsuarioFormState>(defaultForm);
+  const [showPass, setShowPass] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [usuarios, setUsuarios] = useState<Usuario[]>([]);
+  const [roles, setRoles] = useState<RolInfo[]>([]);
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [filtered, setFiltered] = useState<Usuario[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const fetchAll = useCallback(async () => {
+    try {
+      const [uRes, rRes, cRes] = await Promise.allSettled([
+        usuariosService.getAll(),
+        rolesService.getAll(),
+        clientesService.getAll(),
+      ]);
+      if (uRes.status === 'fulfilled') {
+        setUsuarios(uRes.value);
+        setFiltered(uRes.value);
       }
-    };
-    fetchUsuarios();
+      if (rRes.status === 'fulfilled') setRoles(rRes.value);
+      if (cRes.status === 'fulfilled') setClientes(cRes.value);
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    const filtered = usuarios.filter(
+    void fetchAll();
+  }, [fetchAll]);
+
+  useEffect(() => {
+    const f = usuarios.filter(
       (u) =>
         u.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (u.apellidos || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        u.email.toLowerCase().includes(searchTerm.toLowerCase())
+        u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (u.rolNombre || u.rol).toLowerCase().includes(searchTerm.toLowerCase())
     );
-    setFiltered(filtered);
+    setFiltered(f);
   }, [searchTerm, usuarios]);
 
-  /* ── Cambios en el formulario ───────────────────────────────── */
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  const selectedRole = roles.find((r) => String(r.id) === form.rolId);
+  const availableRoles = isGerenteGeneral ? roles : roles.filter((r) => r.codigo !== 'gerente_general');
 
-  const handleRol = (rol: RolType) => setForm((prev) => ({ ...prev, rol }));
+  const abrirNuevo = () => {
+    setEditando(null);
+    setForm({ ...defaultForm, rolId: availableRoles[0] ? String(availableRoles[0].id) : '' });
+    setModalOpen(true);
+  };
 
-  /* ── Validación y creación ──────────────────────────────────── */
-  const handleCrear = async () => {
+  const abrirEditar = (u: Usuario) => {
+    setEditando(u);
+    setForm({
+      nombre: u.nombre,
+      apellidos: u.apellidos || '',
+      email: u.email,
+      telefono: u.telefono || '',
+      password: '',
+      confirmarPassword: '',
+      rolId: u.rolId ? String(u.rolId) : '',
+      cargo: u.cargo || '',
+      area: u.area || '',
+      clienteId: u.clienteId || '',
+    });
+    setModalOpen(true);
+  };
+
+  const handleGuardar = async () => {
     const cfg = getSwalConfig(isDark);
-
-    if (!form.nombre.trim() || !form.apellidos.trim()) {
-      return Swal.fire({ ...cfg, icon: 'warning', title: 'Nombre requerido', text: 'Ingresa nombre y apellidos.' });
+    if (!form.nombre.trim()) {
+      return Swal.fire({ ...cfg, icon: 'warning', title: 'Nombre requerido' });
     }
     if (!form.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      return Swal.fire({ ...cfg, icon: 'warning', title: 'Email inválido', text: 'Ingresa un correo electrónico válido.' });
+      return Swal.fire({ ...cfg, icon: 'warning', title: 'Email inválido' });
     }
-    if (usuarios.some((u) => u.email === form.email)) {
-      return Swal.fire({ ...cfg, icon: 'error', title: 'Email en uso', text: 'Ya existe un usuario con ese correo.' });
+    if (!form.rolId) {
+      return Swal.fire({ ...cfg, icon: 'warning', title: 'Perfil requerido', text: 'Selecciona uno de los 7 perfiles RBAC.' });
     }
-    if (!form.rol) {
-      return Swal.fire({ ...cfg, icon: 'warning', title: 'Rol requerido', text: 'Selecciona un rol para el usuario.' });
+    if (!editando && form.password.length < 6) {
+      return Swal.fire({ ...cfg, icon: 'warning', title: 'Contraseña corta', text: 'Mínimo 6 caracteres.' });
     }
-    if (form.password.length < 6) {
-      return Swal.fire({ ...cfg, icon: 'warning', title: 'Contraseña corta', text: 'La contraseña debe tener al menos 6 caracteres.' });
-    }
-    if (form.password !== form.confirmarPassword) {
-      return Swal.fire({ ...cfg, icon: 'error', title: 'Contraseñas no coinciden', text: 'Verifica que ambas contraseñas sean iguales.' });
+    if (form.password && form.password !== form.confirmarPassword) {
+      return Swal.fire({ ...cfg, icon: 'error', title: 'Las contraseñas no coinciden' });
     }
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       nombre: form.nombre.trim(),
       apellidos: form.apellidos.trim(),
       email: form.email.trim().toLowerCase(),
-      password: form.password,
       telefono: form.telefono.trim(),
-      rol: form.rol,
-      ...(form.rol === 'Trabajador' && { cargo: form.cargo, area: form.area }),
+      rol_id: Number(form.rolId),
+      cargo: form.cargo.trim() || null,
+      area: form.area.trim() || null,
+      cliente_id: selectedRole?.tipo === 'cliente' && form.clienteId ? Number(form.clienteId) : null,
     };
+    if (form.password) {
+      payload.password = form.password;
+    }
 
     try {
-      const nuevo = await usuariosService.create(payload);
-      const updated = [...usuarios, nuevo];
-      setUsuarios(updated);
-      setFiltered(updated);
+      if (editando) {
+        const updated = await usuariosService.update(editando.id, payload);
+        setUsuarios((prev) => prev.map((item) => (item.id === editando.id ? updated : item)));
+        Swal.fire({ ...cfg, icon: 'success', title: 'Usuario actualizado', timer: 1800, showConfirmButton: false });
+      } else {
+        const nuevo = await usuariosService.create(payload);
+        setUsuarios((prev) => [nuevo, ...prev]);
+        Swal.fire({ ...cfg, icon: 'success', title: 'Usuario creado', timer: 1800, showConfirmButton: false });
+      }
       setModalOpen(false);
       setForm(defaultForm);
-
-      Swal.fire({
-        ...getSwalConfig(isDark),
-        icon: 'success',
-        title: 'Usuario creado',
-        text: `${nuevo.nombre} ${nuevo.apellidos || ''} fue registrado exitosamente.`,
-        timer: 2500,
-        showConfirmButton: false,
-      });
+      setEditando(null);
     } catch {
-      Swal.fire({
-        ...getSwalConfig(isDark),
-        icon: 'error',
-        title: 'Error',
-        text: 'No se pudo crear el usuario.',
-      });
+      Swal.fire({ ...cfg, icon: 'error', title: 'Error', text: 'No se pudo guardar el usuario en el servidor.' });
     }
   };
 
@@ -158,12 +181,7 @@ const Usuarios: React.FC = () => {
         showConfirmButton: false,
       });
     } catch {
-      Swal.fire({
-        ...getSwalConfig(isDark),
-        icon: 'error',
-        title: 'Error',
-        text: 'No se pudo actualizar el estado del usuario.',
-      });
+      Swal.fire({ ...getSwalConfig(isDark), icon: 'error', title: 'Error', text: 'No se pudo actualizar el estado.' });
     }
   };
 
@@ -177,26 +195,14 @@ const Usuarios: React.FC = () => {
         try {
           await usuariosService.delete(u.id);
           setUsuarios((prev) => prev.filter((item) => item.id !== u.id));
-          Swal.fire({
-            ...getSwalConfig(isDark),
-            icon: 'success',
-            title: 'Usuario eliminado',
-            timer: 1500,
-            showConfirmButton: false,
-          });
+          Swal.fire({ ...getSwalConfig(isDark), icon: 'success', title: 'Usuario eliminado', timer: 1500, showConfirmButton: false });
         } catch {
-          Swal.fire({
-            ...getSwalConfig(isDark),
-            icon: 'error',
-            title: 'Error',
-            text: 'No se pudo eliminar el usuario en el servidor.',
-          });
+          Swal.fire({ ...getSwalConfig(isDark), icon: 'error', title: 'Error', text: 'No se pudo eliminar el usuario.' });
         }
       }
     });
   };
 
-  /* ── Columnas de la tabla ───────────────────────────────────── */
   const columns = [
     {
       header: 'Usuario',
@@ -204,18 +210,21 @@ const Usuarios: React.FC = () => {
         <div className="flex items-center space-x-3">
           <Avatar src={u.fotoPerfil} iniciales={u.iniciales} size="sm" />
           <div>
-             <p className={`font-medium text-sm ${tc.textPrimary}`}>{u.nombre} {u.apellidos || ''}</p>
+            <p className={`font-medium text-sm ${tc.textPrimary}`}>{u.nombre} {u.apellidos || ''}</p>
             <p className={`text-xs ${tc.textMuted}`}>{u.email}</p>
           </div>
         </div>
       ),
     },
     {
-      header: 'Rol',
+      header: 'Perfil RBAC',
       accessor: (u: Usuario) => (
-        <Badge variant={u.rol === 'Administrador' ? 'success' : u.rol === 'Trabajador' ? 'info' : 'default'}>
-          {u.rol}
-        </Badge>
+        <div>
+          <Badge variant={u.rol === 'Administrador' ? 'success' : u.rol === 'Trabajador' ? 'info' : 'default'}>
+            {u.rolNombre || u.rol}
+          </Badge>
+          {u.cargo && <p className={`text-xs mt-0.5 ${tc.textMuted}`}>{u.cargo}</p>}
+        </div>
       ),
     },
     { header: 'Teléfono', accessor: 'telefono' as keyof Usuario },
@@ -226,189 +235,162 @@ const Usuarios: React.FC = () => {
       ),
     },
     {
-      header: 'Fecha Registro',
-       accessor: (u: Usuario) => u.fechaRegistro ? new Date(u.fechaRegistro).toLocaleDateString() : '—',
-    },
-    {
       header: 'Acciones',
       accessor: (u: Usuario) => (
-        <div className="flex items-center space-x-1.5">
-          <button
-            onClick={() => handleToggleEstado(u)}
-            className="p-1.5 rounded hover:bg-light-surface-2 dark:hover:bg-codaini-navy transition-colors"
-            title={u.estado === 'Activo' ? 'Desactivar usuario' : 'Activar usuario'}
-          >
-            {u.estado === 'Activo' ? (
-              <UserX className="w-4 h-4 text-amber-500" />
-            ) : (
-              <UserCheck className="w-4 h-4 text-emerald-500" />
-            )}
-          </button>
-          <button
-            onClick={() => handleDelete(u)}
-            className="p-1.5 rounded text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-            title="Eliminar usuario"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+        <div className="flex items-center space-x-1">
+          {canEdit && (
+            <>
+              <button onClick={() => abrirEditar(u)} className="p-1.5 rounded text-blue-500 hover:bg-blue-500/10" title="Editar usuario">
+                <Edit className="w-4 h-4" />
+              </button>
+              <button onClick={() => void handleToggleEstado(u)} className="p-1.5 rounded hover:bg-light-surface-2 dark:hover:bg-codaini-navy" title={u.estado === 'Activo' ? 'Desactivar' : 'Activar'}>
+                {u.estado === 'Activo' ? <UserX className="w-4 h-4 text-amber-500" /> : <UserCheck className="w-4 h-4 text-emerald-500" />}
+              </button>
+            </>
+          )}
+          {canDelete && (
+            <button onClick={() => handleDelete(u)} className="p-1.5 rounded text-red-500 hover:bg-red-500/10" title="Eliminar usuario">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       ),
     },
   ];
 
-  /* ── Helper de input con ícono ──────────────────────────────── */
-  const InputField = ({
-    name, label, type = 'text', placeholder, icon: Icon, required = true,
-    right,
-  }: {
-    name: keyof NuevoUsuarioForm; label: string; type?: string;
-    placeholder?: string; icon: React.ElementType; required?: boolean;
-    right?: React.ReactNode;
-  }) => (
-    <div>
-      <label className={tc.inputLabel}>{label}{required && <span className="text-red-500 ml-0.5">*</span>}</label>
-      <div className="relative">
-        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-          <Icon className={`w-4 h-4 ${tc.textMuted}`} />
-        </div>
-        <input
-          type={type}
-          name={name}
-          value={form[name]}
-          onChange={handleChange}
-          placeholder={placeholder}
-          className={`${tc.input} pl-9 ${right ? 'pr-10' : ''}`}
-        />
-        {right && (
-          <div className="absolute inset-y-0 right-0 pr-3 flex items-center">{right}</div>
-        )}
-      </div>
-    </div>
-  );
-
-  /* ── Render ─────────────────────────────────────────────────── */
-  if (isLoading) {
-    return <Loading text="Cargando usuarios..." fullPage />;
-  }
+  if (isLoading) return <Loading text="Cargando usuarios..." fullPage />;
 
   return (
     <div className="space-y-6">
-      {/* Encabezado */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-        className="flex items-center justify-between">
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className={`text-3xl font-bold ${tc.textHeading}`}>Usuarios</h1>
-          <p className={`mt-1 ${tc.textMuted}`}>Gestión de usuarios del sistema</p>
+          <h1 className={`text-3xl font-bold ${tc.textHeading}`}>Usuarios y Perfiles</h1>
+          <p className={`mt-1 ${tc.textMuted}`}>Gestión de los 7 perfiles de acceso del sistema</p>
         </div>
-        <Button
-          variant="primary"
-          icon={<UserPlus className="w-4 h-4" />}
-          onClick={() => setModalOpen(true)}
-        >
-          Nuevo Usuario
-        </Button>
+        {canCreate && (
+          <Button variant="primary" icon={<UserPlus className="w-4 h-4" />} onClick={abrirNuevo}>
+            Nuevo Usuario
+          </Button>
+        )}
       </motion.div>
 
-      {/* Tabla */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }} className={`${tc.cardShadow} p-6`}>
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className={`${tc.cardShadow} p-6`}>
         <div className="mb-5">
-          <SearchBar value={searchTerm} onChange={setSearchTerm} placeholder="Buscar por nombre o email..." />
+          <SearchBar value={searchTerm} onChange={setSearchTerm} placeholder="Buscar por nombre, email o perfil..." />
         </div>
         <DataTable columns={columns} data={filtered} />
       </motion.div>
 
-      {/* ── Modal Crear Usuario ─────────────────────────────────── */}
       <Modal
         isOpen={modalOpen}
-        onClose={() => { setModalOpen(false); setForm(defaultForm); }}
-        title="Crear Nuevo Usuario"
-        subtitle="El usuario podrá iniciar sesión con las credenciales que asignes"
+        onClose={() => { setModalOpen(false); setForm(defaultForm); setEditando(null); }}
+        title={editando ? 'Editar Usuario' : 'Crear Nuevo Usuario'}
+        subtitle="Asigna uno de los 7 perfiles RBAC y guarda los cambios en base de datos"
         size="lg"
       >
-        <div className="space-y-5">
-
-          {/* Selección de Rol */}
+        <div className="space-y-4">
           <div>
-            <label className={`${tc.inputLabel} mb-2 block`}>
-              Rol del usuario <span className="text-red-500">*</span>
-            </label>
-            <div className="grid grid-cols-3 gap-3">
-              {rolOpciones.map(({ valor, label, icon, desc }) => (
-                <button
-                  key={valor}
-                  type="button"
-                  onClick={() => handleRol(valor)}
-                  className={`
-                    flex flex-col items-center gap-2 p-3 rounded-xl border-2 text-sm
-                    font-semibold transition-all duration-200
-                    ${form.rol === valor
-                      ? 'border-light-accent dark:border-codaini-cyan bg-light-accent/10 dark:bg-codaini-cyan/10 text-light-accent dark:text-codaini-cyan'
-                      : `${tc.border} ${tc.textMuted} ${tc.hoverSurface} hover:border-light-accent/50 dark:hover:border-codaini-cyan/50`
-                    }
-                  `}
-                >
-                  <span className="text-light-accent dark:text-codaini-cyan">{icon}</span>
-                  <span className="leading-tight text-center">{label}</span>
-                  <span className={`text-xs font-normal ${tc.textMuted} leading-tight text-center`}>{desc}</span>
-                </button>
+            <label className={tc.inputLabel}>Perfil de Acceso (RBAC) *</label>
+            <select
+              value={form.rolId}
+              onChange={(e) => setForm((prev) => ({ ...prev, rolId: e.target.value }))}
+              className={tc.input}
+            >
+              <option value="">-- Seleccionar Perfil --</option>
+              {availableRoles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.nombre} ({r.tipo === 'admin' ? 'Administrador' : r.tipo === 'cliente' ? 'Externo' : 'Interno'})
+                </option>
               ))}
+            </select>
+            {selectedRole?.descripcion && (
+              <p className={`text-xs mt-1 ${tc.textMuted}`}>{selectedRole.descripcion}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className={tc.inputLabel}>Nombre *</label>
+              <div className="relative">
+                <User className={`w-4 h-4 ${tc.textMuted} absolute left-3 top-3`} />
+                <input type="text" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={`${tc.input} pl-9`} placeholder="Juan" />
+              </div>
+            </div>
+            <div>
+              <label className={tc.inputLabel}>Apellidos</label>
+              <input type="text" value={form.apellidos} onChange={(e) => setForm({ ...form, apellidos: e.target.value })} className={tc.input} placeholder="Pérez García" />
             </div>
           </div>
 
-          {/* Nombre y Apellidos */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <InputField name="nombre"    label="Nombre"    placeholder="Juan"         icon={User} />
-            <InputField name="apellidos" label="Apellidos" placeholder="Pérez García"  icon={User} required={false} />
+            <div>
+              <label className={tc.inputLabel}>Correo electrónico *</label>
+              <div className="relative">
+                <Mail className={`w-4 h-4 ${tc.textMuted} absolute left-3 top-3`} />
+                <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={`${tc.input} pl-9`} placeholder="usuario@codaini.com" />
+              </div>
+            </div>
+            <div>
+              <label className={tc.inputLabel}>Teléfono</label>
+              <div className="relative">
+                <Phone className={`w-4 h-4 ${tc.textMuted} absolute left-3 top-3`} />
+                <input type="text" value={form.telefono} onChange={(e) => setForm({ ...form, telefono: e.target.value })} className={`${tc.input} pl-9`} placeholder="+51 999 999 999" />
+              </div>
+            </div>
           </div>
 
-          {/* Email y Teléfono */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <InputField name="email"    label="Correo electrónico" type="email" placeholder="usuario@correo.com" icon={Mail} />
-            <InputField name="telefono" label="Teléfono" placeholder="+51 999 999 999" icon={Phone} required={false} />
-          </div>
-
-          {/* Cargo y Área (solo Trabajador) */}
-          {form.rol === 'Trabajador' && (
+          {selectedRole?.tipo === 'cliente' ? (
+            <div>
+              <label className={tc.inputLabel}>Empresa Cliente Asociada</label>
+              <select value={form.clienteId} onChange={(e) => setForm({ ...form, clienteId: e.target.value })} className={tc.input}>
+                <option value="">-- Vincular empresa cliente --</option>
+                {clientes.map((c) => (
+                  <option key={c.id} value={c.id}>{c.empresa} ({c.ruc})</option>
+                ))}
+              </select>
+            </div>
+          ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <InputField name="cargo" label="Cargo"  placeholder="Ej: Desarrollador"  icon={HardHat} required={false} />
-              <InputField name="area"  label="Área"   placeholder="Ej: Tecnología"      icon={HardHat} required={false} />
+              <div>
+                <label className={tc.inputLabel}>Cargo</label>
+                <div className="relative">
+                  <HardHat className={`w-4 h-4 ${tc.textMuted} absolute left-3 top-3`} />
+                  <input type="text" value={form.cargo} onChange={(e) => setForm({ ...form, cargo: e.target.value })} className={`${tc.input} pl-9`} placeholder="Ej: Desarrollador Full Stack" />
+                </div>
+              </div>
+              <div>
+                <label className={tc.inputLabel}>Área</label>
+                <input type="text" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} className={tc.input} placeholder="Ej: Tecnología / RR.HH. / Finanzas" />
+              </div>
             </div>
           )}
 
-          {/* Contraseñas */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <InputField
-              name="password" label="Contraseña" type={showPass ? 'text' : 'password'}
-              placeholder="Mínimo 6 caracteres" icon={Lock}
-              right={
-                <button type="button" onClick={() => setShowPass((p) => !p)}
-                  className={tc.textMuted}>
+            <div>
+              <label className={tc.inputLabel}>Contraseña {editando ? '(dejar vacío para no cambiar)' : '*'}</label>
+              <div className="relative">
+                <Lock className={`w-4 h-4 ${tc.textMuted} absolute left-3 top-3`} />
+                <input type={showPass ? 'text' : 'password'} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={`${tc.input} pl-9 pr-9`} placeholder="Mínimo 6 caracteres" />
+                <button type="button" onClick={() => setShowPass(!showPass)} className={`absolute right-3 top-3 ${tc.textMuted}`}>
                   {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
-              }
-            />
-            <InputField
-              name="confirmarPassword" label="Confirmar contraseña"
-              type={showConfirm ? 'text' : 'password'}
-              placeholder="Repite la contraseña" icon={Lock}
-              right={
-                <button type="button" onClick={() => setShowConfirm((p) => !p)}
-                  className={tc.textMuted}>
+              </div>
+            </div>
+            <div>
+              <label className={tc.inputLabel}>Confirmar contraseña {editando ? '' : '*'}</label>
+              <div className="relative">
+                <Lock className={`w-4 h-4 ${tc.textMuted} absolute left-3 top-3`} />
+                <input type={showConfirm ? 'text' : 'password'} value={form.confirmarPassword} onChange={(e) => setForm({ ...form, confirmarPassword: e.target.value })} className={`${tc.input} pl-9 pr-9`} placeholder="Repite la contraseña" />
+                <button type="button" onClick={() => setShowConfirm(!showConfirm)} className={`absolute right-3 top-3 ${tc.textMuted}`}>
                   {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
-              }
-            />
+              </div>
+            </div>
           </div>
 
-          {/* Botones */}
           <div className="flex justify-end gap-3 pt-2 border-t border-light-border dark:border-codaini-border">
-            <Button variant="secondary" onClick={() => { setModalOpen(false); setForm(defaultForm); }}>
-              Cancelar
-            </Button>
-            <Button variant="primary" icon={<UserPlus className="w-4 h-4" />} onClick={handleCrear}>
-              Crear Usuario
-            </Button>
+            <Button variant="secondary" onClick={() => { setModalOpen(false); setForm(defaultForm); setEditando(null); }}>Cancelar</Button>
+            <Button variant="primary" onClick={handleGuardar}>{editando ? 'Guardar Cambios' : 'Crear Usuario'}</Button>
           </div>
         </div>
       </Modal>

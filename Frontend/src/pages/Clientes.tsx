@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Plus, Edit, Trash2 } from 'lucide-react';
 import { Cliente } from '../types';
 import { clientesService } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import SearchBar from '../components/ui/SearchBar';
@@ -18,6 +19,11 @@ const inputSwal = (id: string, placeholder: string, type = 'text', value = '') =
 
 const Clientes: React.FC = () => {
   const { isDark } = useTheme();
+  const { can } = useAuth();
+  const canCreate = can('clientes.crear');
+  const canEdit = can('clientes.editar');
+  const canDelete = can('clientes.eliminar');
+
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [filtered, setFiltered] = useState<Cliente[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -40,19 +46,15 @@ const Clientes: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const filtered = clientes.filter(
+    const f = clientes.filter(
       (c) =>
         c.empresa.toLowerCase().includes(searchTerm.toLowerCase()) ||
         c.contacto.toLowerCase().includes(searchTerm.toLowerCase()) ||
         c.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
         c.ruc.includes(searchTerm)
     );
-    setFiltered(filtered);
+    setFiltered(f);
   }, [searchTerm, clientes]);
-
-  const applySearch = (term: string) => {
-    setSearchTerm(term);
-  };
 
   const handleCreate = () => {
     Swal.fire({
@@ -73,7 +75,7 @@ const Clientes: React.FC = () => {
         const ruc      = (document.getElementById('ruc')      as HTMLInputElement).value.trim();
         const contacto = (document.getElementById('contacto') as HTMLInputElement).value.trim();
         const email    = (document.getElementById('email')    as HTMLInputElement).value.trim();
-        const telefono = (document.getElementById('telefono')  as HTMLInputElement).value.trim();
+        const telefono = (document.getElementById('telefono') as HTMLInputElement).value.trim();
         if (!empresa || !ruc || !contacto || !email || !telefono) {
           Swal.showValidationMessage('Todos los campos son obligatorios');
           return null;
@@ -84,17 +86,7 @@ const Clientes: React.FC = () => {
       if (result.isConfirmed && result.value) {
         try {
           const nuevo = await clientesService.create(result.value);
-          const updated = [...clientes, nuevo];
-          setClientes(updated);
-          setFiltered(
-            updated.filter(
-              (c) =>
-                c.empresa.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                c.contacto.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                c.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                c.ruc.includes(searchTerm)
-            )
-          );
+          setClientes((prev) => [nuevo, ...prev]);
           Swal.fire({ ...getSwalConfig(isDark), icon: 'success', title: '¡Creado!', text: 'Cliente creado exitosamente', timer: 2000, showConfirmButton: false });
         } catch {
           Swal.fire({ ...getSwalConfig(isDark), icon: 'error', title: 'Error', text: 'No se pudo crear el cliente' });
@@ -122,7 +114,7 @@ const Clientes: React.FC = () => {
         const ruc      = (document.getElementById('ruc')      as HTMLInputElement).value.trim();
         const contacto = (document.getElementById('contacto') as HTMLInputElement).value.trim();
         const email    = (document.getElementById('email')    as HTMLInputElement).value.trim();
-        const telefono = (document.getElementById('telefono')  as HTMLInputElement).value.trim();
+        const telefono = (document.getElementById('telefono') as HTMLInputElement).value.trim();
         if (!empresa || !ruc || !contacto || !email || !telefono) {
           Swal.showValidationMessage('Todos los campos son obligatorios');
           return null;
@@ -151,8 +143,7 @@ const Clientes: React.FC = () => {
       if (result.isConfirmed) {
         try {
           await clientesService.delete(cliente.id);
-          const updated = clientes.filter((c) => c.id !== cliente.id);
-          setClientes(updated);
+          setClientes(clientes.filter((c) => c.id !== cliente.id));
           Swal.fire({ ...getSwalConfig(isDark), icon: 'success', title: '¡Eliminado!', text: 'El cliente ha sido eliminado', timer: 2000, showConfirmButton: false });
         } catch {
           Swal.fire({ ...getSwalConfig(isDark), icon: 'error', title: 'Error', text: 'No se pudo eliminar el cliente' });
@@ -174,19 +165,25 @@ const Clientes: React.FC = () => {
         <Badge variant={c.estado === 'Activo' ? 'success' : 'danger'} dot>{c.estado}</Badge>
       ),
     },
-    {
-      header: 'Acciones',
-      accessor: (c: Cliente) => (
-        <div className="flex items-center space-x-1">
-          <button onClick={() => handleEdit(c)} className="p-1.5 rounded text-blue-500 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors" title="Editar">
-            <Edit className="w-4 h-4" />
-          </button>
-          <button onClick={() => handleDelete(c)} className="p-1.5 rounded text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors" title="Eliminar">
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      ),
-    },
+    ...(canEdit || canDelete
+      ? [{
+          header: 'Acciones',
+          accessor: (c: Cliente) => (
+            <div className="flex items-center space-x-1">
+              {canEdit && (
+                <button onClick={() => handleEdit(c)} className="p-1.5 rounded text-blue-500 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors" title="Editar">
+                  <Edit className="w-4 h-4" />
+                </button>
+              )}
+              {canDelete && (
+                <button onClick={() => handleDelete(c)} className="p-1.5 rounded text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors" title="Eliminar">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          ),
+        }]
+      : []),
   ];
 
   if (isLoading) {
@@ -195,20 +192,22 @@ const Clientes: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between">
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className={`text-3xl font-bold ${tc.textHeading}`}>Clientes</h1>
-          <p className={`mt-1 ${tc.textMuted}`}>Gestión de clientes de CODAINI</p>
+          <p className={`mt-1 ${tc.textMuted}`}>Cartera de clientes de CODAINI</p>
         </div>
-        <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={handleCreate}>
-          Nuevo Cliente
-        </Button>
+        {canCreate && (
+          <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={handleCreate}>
+            Nuevo Cliente
+          </Button>
+        )}
       </motion.div>
 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
         className={`${tc.cardShadow} p-6`}>
         <div className="mb-5">
-          <SearchBar value={searchTerm} onChange={applySearch} placeholder="Buscar por empresa, contacto, email o RUC..." />
+          <SearchBar value={searchTerm} onChange={setSearchTerm} placeholder="Buscar por empresa, contacto, email o RUC..." />
         </div>
         <DataTable columns={columns} data={filtered} />
       </motion.div>

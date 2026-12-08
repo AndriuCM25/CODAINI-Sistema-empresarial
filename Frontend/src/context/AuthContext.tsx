@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Usuario, AuthContextType } from '../types';
 import { authService } from '../services/api';
 
@@ -28,6 +28,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return false;
     }
   });
+
+  const refreshUser = useCallback(async (): Promise<void> => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    try {
+      const freshUser = await authService.getMe();
+      setUser(freshUser);
+      localStorage.setItem('currentUser', JSON.stringify(freshUser));
+    } catch {
+      // Si el token expiró, el interceptor de Axios redirige a /login
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      void refreshUser();
+    }
+  }, [isAuthenticated, refreshUser]);
 
   const login = async (email: string, password: string): Promise<boolean> => {
     try {
@@ -60,6 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Promise<boolean> => {
     try {
       const { confirmarPassword, ...payload } = userData;
+      void confirmarPassword;
       await authService.register(payload);
       return true;
     } catch (error: unknown) {
@@ -70,23 +89,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const updateUser = async (userData: Partial<Usuario>): Promise<void> => {
-    try {
-      if (user) {
-        const response = await authService.updateUser(userData);
-        const updatedUser = response;
-
-        setUser(updatedUser);
-        localStorage.setItem('currentUser', JSON.stringify(updatedUser));
-      }
-    } catch {
-      setUser((prev) => (prev ? { ...prev, ...userData } : prev));
-      if (user) {
-        const updatedUser = { ...user, ...userData };
-        localStorage.setItem('currentUser', JSON.stringify(updatedUser));
-      }
-    }
+  const updateUser = async (userData: Partial<Usuario> & { password?: string }): Promise<void> => {
+    if (!user) return;
+    const updatedUser = await authService.updateUser(userData);
+    setUser(updatedUser);
+    localStorage.setItem('currentUser', JSON.stringify(updatedUser));
   };
+
+  const can = useCallback(
+    (permiso: string): boolean => {
+      if (!user) return false;
+      if (user.rolCodigo === 'gerente_general' || user.rol === 'Administrador') return true;
+      if (Array.isArray(user.permisos)) {
+        return user.permisos.includes(permiso);
+      }
+      return false;
+    },
+    [user]
+  );
+
+  const canAny = useCallback(
+    (permisos: string[]): boolean => {
+      return permisos.some((p) => can(p));
+    },
+    [can]
+  );
 
   const value: AuthContextType = {
     user,
@@ -94,6 +121,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     logout,
     register,
     updateUser,
+    refreshUser,
+    can,
+    canAny,
     isAuthenticated,
   };
 

@@ -19,6 +19,9 @@ import Asistencias from './pages/Asistencias';
 import Capacitaciones from './pages/Capacitaciones';
 import Recordatorios from './pages/Recordatorios';
 import Reportes from './pages/Reportes';
+import Finanzas from './pages/Finanzas';
+import Comercial from './pages/Comercial';
+import Auditoria from './pages/Auditoria';
 import Perfil from './pages/Perfil';
 import Configuracion from './pages/Configuracion';
 import SobreCodaini from './pages/SobreCodaini';
@@ -51,14 +54,12 @@ function App() {
       <BrowserRouter>
         <AuthProvider>
           <Routes>
-            {/* Public routes */}
             <Route path="/login" element={<Login />} />
 
-            {/* /register — solo Administrador */}
             <Route
               path="/register"
               element={
-                <ProtectedRoute allowedRoles={['Administrador']}>
+                <ProtectedRoute requiredPermissions={['usuarios.crear']}>
                   <AppLayout title="Crear Usuario">
                     <Register />
                   </AppLayout>
@@ -66,11 +67,10 @@ function App() {
               }
             />
 
-            {/* Protected routes */}
             <Route
               path="/dashboard"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute requiredPermissions={['dashboard.ver']}>
                   <AppLayout title="Dashboard">
                     <Dashboard />
                   </AppLayout>
@@ -81,7 +81,7 @@ function App() {
             <Route
               path="/clientes"
               element={
-                <ProtectedRoute allowedRoles={['Administrador']}>
+                <ProtectedRoute requiredPermissions={['clientes.ver']}>
                   <AppLayout title="Clientes">
                     <Clientes />
                   </AppLayout>
@@ -90,9 +90,20 @@ function App() {
             />
 
             <Route
+              path="/comercial"
+              element={
+                <ProtectedRoute requiredPermissions={['comercial.ver']}>
+                  <AppLayout title="Comercial">
+                    <Comercial />
+                  </AppLayout>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
               path="/proyectos"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute requiredPermissions={['proyectos.ver_todos', 'proyectos.ver_propios']}>
                   <AppLayout title="Proyectos">
                     <Proyectos />
                   </AppLayout>
@@ -103,7 +114,7 @@ function App() {
             <Route
               path="/tareas"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute requiredPermissions={['tareas.ver_todas', 'tareas.ver_propias']}>
                   <AppLayout title="Tareas">
                     <Tareas />
                   </AppLayout>
@@ -112,9 +123,20 @@ function App() {
             />
 
             <Route
+              path="/finanzas"
+              element={
+                <ProtectedRoute requiredPermissions={['finanzas.ver']}>
+                  <AppLayout title="Contabilidad y Finanzas">
+                    <Finanzas />
+                  </AppLayout>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
               path="/usuarios"
               element={
-                <ProtectedRoute allowedRoles={['Administrador']}>
+                <ProtectedRoute requiredPermissions={['usuarios.ver']}>
                   <AppLayout title="Usuarios">
                     <Usuarios />
                   </AppLayout>
@@ -125,7 +147,7 @@ function App() {
             <Route
               path="/trabajadores"
               element={
-                <ProtectedRoute allowedRoles={['Administrador']}>
+                <ProtectedRoute requiredPermissions={['trabajadores.ver']}>
                   <AppLayout title="Trabajadores">
                     <Trabajadores />
                   </AppLayout>
@@ -136,7 +158,7 @@ function App() {
             <Route
               path="/asistencias"
               element={
-                <ProtectedRoute allowedRoles={['Administrador', 'Trabajador']}>
+                <ProtectedRoute requiredPermissions={['asistencias.ver_todas', 'asistencias.ver_propias']}>
                   <AppLayout title="Asistencias">
                     <Asistencias />
                   </AppLayout>
@@ -147,7 +169,7 @@ function App() {
             <Route
               path="/capacitaciones"
               element={
-                <ProtectedRoute allowedRoles={['Administrador', 'Trabajador']}>
+                <ProtectedRoute requiredPermissions={['capacitaciones.ver']}>
                   <AppLayout title="Capacitaciones">
                     <Capacitaciones />
                   </AppLayout>
@@ -169,9 +191,20 @@ function App() {
             <Route
               path="/reportes"
               element={
-                <ProtectedRoute allowedRoles={['Administrador']}>
+                <ProtectedRoute requiredPermissions={['reportes.ver']}>
                   <AppLayout title="Reportes">
                     <Reportes />
+                  </AppLayout>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/auditoria"
+              element={
+                <ProtectedRoute requiredPermissions={['auditoria.ver']}>
+                  <AppLayout title="Auditoría">
+                    <Auditoria />
                   </AppLayout>
                 </ProtectedRoute>
               }
@@ -221,7 +254,6 @@ function App() {
               }
             />
 
-            {/* Default redirect */}
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>

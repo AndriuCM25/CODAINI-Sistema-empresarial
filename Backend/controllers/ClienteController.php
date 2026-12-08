@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Models\Cliente;
 use App\Utils\Response;
+use App\Utils\Audit;
 use App\Middleware\AuthMiddleware;
 
 class ClienteController
@@ -16,23 +17,32 @@ class ClienteController
     }
 
     /**
-     * Listar clientes
      * GET /api/clientes
      */
     public function index(): void
     {
-        AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requireAnyPermission(['clientes.ver', 'proyectos.crear', 'proyectos.editar', 'comercial.ver']);
+
+        if (!AuthMiddleware::hasPermission($user, 'clientes.ver') && ($user['rol_codigo'] ?? '') === 'cliente') {
+            if (empty($user['cliente_id'])) {
+                Response::success([]);
+                return;
+            }
+            $propio = $this->clienteModel->findById((int)$user['cliente_id']);
+            Response::success($propio ? [$propio] : []);
+            return;
+        }
+
         $clientes = $this->clienteModel->getAll();
         Response::success($clientes);
     }
 
     /**
-     * Obtener cliente por ID
      * GET /api/clientes/{id}
      */
     public function show(int $id): void
     {
-        AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requirePermission('clientes.ver');
         $cliente = $this->clienteModel->findById($id);
 
         if (!$cliente) {
@@ -43,12 +53,11 @@ class ClienteController
     }
 
     /**
-     * Crear un nuevo cliente
      * POST /api/clientes
      */
     public function store(): void
     {
-        AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requirePermission('clientes.crear');
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
 
         $nombreEmpresa = trim($input['nombre_empresa'] ?? '');
@@ -67,16 +76,17 @@ class ClienteController
         $id = $this->clienteModel->create($input);
         $cliente = $this->clienteModel->findById($id);
 
+        Audit::log($user['id'], 'CREATE', 'clientes', $id, "Creó cliente {$nombreEmpresa}");
+
         Response::success($cliente, 'Cliente registrado exitosamente', 201);
     }
 
     /**
-     * Actualizar cliente
      * PUT /api/clientes/{id}
      */
     public function update(int $id): void
     {
-        AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requirePermission('clientes.editar');
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $cliente = $this->clienteModel->findById($id);
@@ -86,7 +96,7 @@ class ClienteController
 
         if (isset($input['ruc']) && $input['ruc'] !== $cliente['ruc']) {
             $existente = $this->clienteModel->findByRuc($input['ruc']);
-            if ($existente && $existente['id'] !== $id) {
+            if ($existente && (int)$existente['id'] !== $id) {
                 Response::error('El RUC especificado ya pertenece a otra empresa.', 409);
             }
         }
@@ -94,16 +104,17 @@ class ClienteController
         $this->clienteModel->update($id, $input);
         $clienteActualizado = $this->clienteModel->findById($id);
 
+        Audit::log($user['id'], 'UPDATE', 'clientes', $id, "Actualizó cliente #{$id}");
+
         Response::success($clienteActualizado, 'Cliente actualizado con éxito');
     }
 
     /**
-     * Eliminar cliente
      * DELETE /api/clientes/{id}
      */
     public function delete(int $id): void
     {
-        AuthMiddleware::authorize(['Administrador']);
+        $user = AuthMiddleware::requirePermission('clientes.eliminar');
         $cliente = $this->clienteModel->findById($id);
 
         if (!$cliente) {
@@ -111,6 +122,8 @@ class ClienteController
         }
 
         $this->clienteModel->delete($id);
+        Audit::log($user['id'], 'DELETE', 'clientes', $id, "Eliminó cliente {$cliente['nombre_empresa']}");
+
         Response::success(null, 'Cliente eliminado satisfactoriamente');
     }
 }

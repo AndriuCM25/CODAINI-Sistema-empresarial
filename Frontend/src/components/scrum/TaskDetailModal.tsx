@@ -35,10 +35,12 @@ interface TaskDetailModalProps {
   onMover: (id: string, fase: FaseTarea) => void;
   onEditar: (tarea: Tarea) => void;
   onEliminar: (id: string) => void;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
-  tarea, isOpen, onClose, onMover, onEditar, onEliminar
+  tarea, isOpen, onClose, onMover, onEditar, onEliminar, canEdit = true, canDelete = true
 }) => {
   if (!tarea) return null;
   const faseActual = FASES.find(f => f.id === (tarea.fase || 'Por hacer'));
@@ -90,20 +92,24 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1 ml-3 flex-shrink-0">
-                <button
-                  onClick={() => onEditar(tarea)}
-                  className="p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-codaini-navy-lighter text-slate-500 dark:text-codaini-muted transition-colors"
-                  title="Editar"
-                >
-                  <Edit2 className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => onEliminar(tarea.id)}
-                  className="p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 text-slate-500 dark:text-codaini-muted hover:text-red-600 dark:hover:text-red-400 transition-colors"
-                  title="Eliminar"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {canEdit && (
+                  <button
+                    onClick={() => onEditar(tarea)}
+                    className="p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-codaini-navy-lighter text-slate-500 dark:text-codaini-muted transition-colors"
+                    title="Editar"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    onClick={() => onEliminar(tarea.id)}
+                    className="p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 text-slate-500 dark:text-codaini-muted hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                    title="Eliminar"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   onClick={onClose}
                   className="p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-codaini-navy-lighter text-slate-500 dark:text-codaini-muted transition-colors"
@@ -117,7 +123,7 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
 
               {/* Mover a siguiente fase */}
-              {siguienteFase && (
+              {canEdit && siguienteFase && (
                 <motion.button
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.99 }}
@@ -133,18 +139,20 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
               )}
 
               {/* Selector de fase completo */}
-              <div>
-                <label className="text-xs font-semibold text-slate-500 dark:text-codaini-muted uppercase tracking-wider mb-2 block">
-                  Fase actual
-                </label>
-                <select
-                  value={tarea.fase || 'Por hacer'}
-                  onChange={(e) => onMover(tarea.id, e.target.value as FaseTarea)}
-                  className={`${tc.input} text-sm`}
-                >
-                  {FASES.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
-                </select>
-              </div>
+              {canEdit && (
+                <div>
+                  <label className="text-xs font-semibold text-slate-500 dark:text-codaini-muted uppercase tracking-wider mb-2 block">
+                    Fase actual
+                  </label>
+                  <select
+                    value={tarea.fase || 'Por hacer'}
+                    onChange={(e) => onMover(tarea.id, e.target.value as FaseTarea)}
+                    className={`${tc.input} text-sm`}
+                  >
+                    {FASES.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+                  </select>
+                </div>
+              )}
 
               {/* Metadata grid */}
               <div className="grid grid-cols-2 gap-3">

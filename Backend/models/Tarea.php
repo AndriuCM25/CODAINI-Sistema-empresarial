@@ -14,41 +14,72 @@ class Tarea
         $this->db = Database::getConnection();
     }
 
-    public function getAll(?int $proyectoId = null): array
+    public function getAll(?int $proyectoId = null, ?array $user = null): array
     {
-        $sql = "
-            SELECT 
-                t.id, t.proyecto_id, t.titulo, t.descripcion, t.asignado_a,
-                t.prioridad, t.estado, t.fecha_vencimiento, t.created_at, t.updated_at,
-                p.nombre AS proyecto_nombre,
-                u.nombre AS asignado_nombre
-            FROM tareas t
-            LEFT JOIN proyectos p ON t.proyecto_id = p.id
-            LEFT JOIN usuarios u ON t.asignado_a = u.id
-        ";
+        $conditions = [];
+        $params = [];
 
         if ($proyectoId !== null) {
-            $sql .= " WHERE t.proyecto_id = :proyecto_id";
-            $sql .= " ORDER BY t.id DESC";
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute([':proyecto_id' => $proyectoId]);
-            return $stmt->fetchAll();
+            $conditions[] = 't.proyecto_id = :proyecto_id';
+            $params[':proyecto_id'] = $proyectoId;
         }
 
-        $sql .= " ORDER BY t.id DESC";
-        return $this->db->query($sql)->fetchAll();
+        if ($user !== null) {
+            $rolCodigo = $user['rol_codigo'] ?? '';
+            if ($rolCodigo === 'cliente' || ($user['rol'] ?? '') === 'Cliente') {
+                if (empty($user['cliente_id'])) {
+                    return [];
+                }
+                $conditions[] = 'p.cliente_id = :cliente_id AND t.visible_cliente = 1';
+                $params[':cliente_id'] = (int)$user['cliente_id'];
+            } elseif (!in_array('tareas.ver_todas', $user['permisos'] ?? [], true) && ($user['rol'] ?? '') !== 'Administrador') {
+                $conditions[] = '(t.asignado_a = :uid OR p.responsable_id = :uid2 OR EXISTS (SELECT 1 FROM proyecto_miembros pm WHERE pm.proyecto_id = t.proyecto_id AND pm.usuario_id = :uid3))';
+                $params[':uid'] = (int)$user['id'];
+                $params[':uid2'] = (int)$user['id'];
+                $params[':uid3'] = (int)$user['id'];
+            }
+        }
+
+        $where = !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
+
+        $sql = "
+            SELECT 
+                t.id, t.proyecto_id, t.sprint_id, t.titulo, t.descripcion, t.asignado_a,
+                t.prioridad, t.estado, t.fase, t.tipo, t.repositorio, t.feature,
+                t.story_points, t.etiquetas, t.visible_cliente, t.fecha_vencimiento,
+                t.created_at, t.updated_at,
+                p.nombre AS proyecto_nombre,
+                s.nombre AS sprint_nombre,
+                CONCAT(u.nombre, IF(u.apellidos IS NOT NULL AND u.apellidos != '', CONCAT(' ', u.apellidos), '')) AS asignado_nombre
+            FROM tareas t
+            LEFT JOIN proyectos p ON t.proyecto_id = p.id
+            LEFT JOIN sprints s ON t.sprint_id = s.id
+            LEFT JOIN usuarios u ON t.asignado_a = u.id
+            {$where}
+            ORDER BY t.id DESC
+        ";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
     }
 
     public function findById(int $id): ?array
     {
         $sql = "
             SELECT 
-                t.id, t.proyecto_id, t.titulo, t.descripcion, t.asignado_a,
-                t.prioridad, t.estado, t.fecha_vencimiento, t.created_at, t.updated_at,
+                t.id, t.proyecto_id, t.sprint_id, t.titulo, t.descripcion, t.asignado_a,
+                t.prioridad, t.estado, t.fase, t.tipo, t.repositorio, t.feature,
+                t.story_points, t.etiquetas, t.visible_cliente, t.fecha_vencimiento,
+                t.created_at, t.updated_at,
                 p.nombre AS proyecto_nombre,
-                u.nombre AS asignado_nombre
+                p.cliente_id AS proyecto_cliente_id,
+                p.responsable_id AS proyecto_responsable_id,
+                s.nombre AS sprint_nombre,
+                CONCAT(u.nombre, IF(u.apellidos IS NOT NULL AND u.apellidos != '', CONCAT(' ', u.apellidos), '')) AS asignado_nombre
             FROM tareas t
             LEFT JOIN proyectos p ON t.proyecto_id = p.id
+            LEFT JOIN sprints s ON t.sprint_id = s.id
             LEFT JOIN usuarios u ON t.asignado_a = u.id
             WHERE t.id = :id
             LIMIT 1
@@ -61,18 +92,34 @@ class Tarea
 
     public function create(array $data): int
     {
+        $etiquetas = $data['etiquetas'] ?? null;
+        if (is_array($etiquetas)) {
+            $etiquetas = implode(',', array_filter(array_map('trim', $etiquetas)));
+        }
+
+        $fase = $data['fase'] ?? 'Por hacer';
+        $estado = $data['estado'] ?? ($fase === 'Hecho' ? 'Completada' : ($fase === 'En progreso' || $fase === 'En revisión' ? 'En progreso' : 'Pendiente'));
+
         $sql = "
-            INSERT INTO tareas (proyecto_id, titulo, descripcion, asignado_a, prioridad, estado, fecha_vencimiento)
-            VALUES (:proyecto_id, :titulo, :descripcion, :asignado_a, :prioridad, :estado, :fecha_vencimiento)
+            INSERT INTO tareas (proyecto_id, sprint_id, titulo, descripcion, asignado_a, prioridad, estado, fase, tipo, repositorio, feature, story_points, etiquetas, visible_cliente, fecha_vencimiento)
+            VALUES (:proyecto_id, :sprint_id, :titulo, :descripcion, :asignado_a, :prioridad, :estado, :fase, :tipo, :repositorio, :feature, :story_points, :etiquetas, :visible_cliente, :fecha_vencimiento)
         ";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
             ':proyecto_id'       => $data['proyecto_id'],
+            ':sprint_id'         => !empty($data['sprint_id']) ? (int)$data['sprint_id'] : null,
             ':titulo'            => $data['titulo'],
             ':descripcion'       => $data['descripcion'] ?? null,
-            ':asignado_a'        => $data['asignado_a'] ?? null,
+            ':asignado_a'        => !empty($data['asignado_a']) ? (int)$data['asignado_a'] : null,
             ':prioridad'         => $data['prioridad'] ?? 'Media',
-            ':estado'            => $data['estado'] ?? 'Pendiente',
+            ':estado'            => $estado,
+            ':fase'              => $fase,
+            ':tipo'              => $data['tipo'] ?? 'Tarea',
+            ':repositorio'       => $data['repositorio'] ?? null,
+            ':feature'           => $data['feature'] ?? null,
+            ':story_points'      => isset($data['story_points']) && $data['story_points'] !== '' ? (int)$data['story_points'] : null,
+            ':etiquetas'         => $etiquetas ?: null,
+            ':visible_cliente'   => !empty($data['visible_cliente']) ? 1 : 0,
             ':fecha_vencimiento' => $data['fecha_vencimiento'] ?? null,
         ]);
 
@@ -84,11 +131,31 @@ class Tarea
         $fields = [];
         $params = [':id' => $id];
 
-        $allowed = ['proyecto_id', 'titulo', 'descripcion', 'asignado_a', 'prioridad', 'estado', 'fecha_vencimiento'];
+        if (isset($data['etiquetas']) && is_array($data['etiquetas'])) {
+            $data['etiquetas'] = implode(',', array_filter(array_map('trim', $data['etiquetas'])));
+        }
+
+        if (isset($data['fase']) && !isset($data['estado'])) {
+            $data['estado'] = $data['fase'] === 'Hecho'
+                ? 'Completada'
+                : (in_array($data['fase'], ['En progreso', 'En revisión'], true) ? 'En progreso' : 'Pendiente');
+        }
+
+        $allowed = [
+            'proyecto_id', 'sprint_id', 'titulo', 'descripcion', 'asignado_a',
+            'prioridad', 'estado', 'fase', 'tipo', 'repositorio', 'feature',
+            'story_points', 'etiquetas', 'visible_cliente', 'fecha_vencimiento'
+        ];
         foreach ($allowed as $field) {
             if (array_key_exists($field, $data)) {
                 $fields[] = "{$field} = :{$field}";
-                $params[":{$field}"] = $data[$field];
+                if ($field === 'visible_cliente') {
+                    $params[":{$field}"] = !empty($data[$field]) ? 1 : 0;
+                } elseif (in_array($field, ['sprint_id', 'asignado_a', 'story_points'], true)) {
+                    $params[":{$field}"] = ($data[$field] !== null && $data[$field] !== '') ? (int)$data[$field] : null;
+                } else {
+                    $params[":{$field}"] = $data[$field];
+                }
             }
         }
 

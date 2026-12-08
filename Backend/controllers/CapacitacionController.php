@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Models\Capacitacion;
 use App\Utils\Response;
+use App\Utils\Audit;
 use App\Middleware\AuthMiddleware;
 
 class CapacitacionController
@@ -16,23 +17,21 @@ class CapacitacionController
     }
 
     /**
-     * Listar capacitaciones
      * GET /api/capacitaciones
      */
     public function index(): void
     {
-        AuthMiddleware::authenticate();
+        AuthMiddleware::requirePermission('capacitaciones.ver');
         $capacitaciones = $this->capacitacionModel->getAll();
         Response::success($capacitaciones);
     }
 
     /**
-     * Ver capacitación por ID
      * GET /api/capacitaciones/{id}
      */
     public function show(int $id): void
     {
-        AuthMiddleware::authenticate();
+        AuthMiddleware::requirePermission('capacitaciones.ver');
         $capacitacion = $this->capacitacionModel->findById($id);
 
         if (!$capacitacion) {
@@ -44,12 +43,11 @@ class CapacitacionController
     }
 
     /**
-     * Crear capacitación
      * POST /api/capacitaciones
      */
     public function store(): void
     {
-        AuthMiddleware::authorize(['Administrador']);
+        $user = AuthMiddleware::requirePermission('capacitaciones.gestionar');
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
 
         $tema = trim($input['tema'] ?? $input['nombre'] ?? '');
@@ -65,16 +63,17 @@ class CapacitacionController
         $id = $this->capacitacionModel->create($input);
         $capacitacion = $this->capacitacionModel->findById($id);
 
+        Audit::log($user['id'], 'CREATE', 'capacitaciones', $id, "Creó capacitación {$tema}");
+
         Response::success($capacitacion, 'Capacitación programada con éxito', 201);
     }
 
     /**
-     * Actualizar capacitación
      * PUT /api/capacitaciones/{id}
      */
     public function update(int $id): void
     {
-        AuthMiddleware::authorize(['Administrador']);
+        $user = AuthMiddleware::requirePermission('capacitaciones.gestionar');
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $capacitacion = $this->capacitacionModel->findById($id);
@@ -82,19 +81,24 @@ class CapacitacionController
             Response::notFound('Capacitación no encontrada.');
         }
 
+        if (empty($input['tema']) && !empty($input['nombre'])) {
+            $input['tema'] = $input['nombre'];
+        }
+
         $this->capacitacionModel->update($id, $input);
         $actualizada = $this->capacitacionModel->findById($id);
+
+        Audit::log($user['id'], 'UPDATE', 'capacitaciones', $id, "Actualizó capacitación #{$id}");
 
         Response::success($actualizada, 'Capacitación modificada con éxito');
     }
 
     /**
-     * Eliminar capacitación
      * DELETE /api/capacitaciones/{id}
      */
     public function delete(int $id): void
     {
-        AuthMiddleware::authorize(['Administrador']);
+        $user = AuthMiddleware::requirePermission('capacitaciones.gestionar');
         $capacitacion = $this->capacitacionModel->findById($id);
 
         if (!$capacitacion) {
@@ -102,35 +106,51 @@ class CapacitacionController
         }
 
         $this->capacitacionModel->delete($id);
+        Audit::log($user['id'], 'DELETE', 'capacitaciones', $id, "Eliminó capacitación {$capacitacion['tema']}");
+
         Response::success(null, 'Capacitación eliminada satisfactoriamente');
     }
 
     /**
-     * Listar participantes de una capacitación
      * GET /api/capacitaciones/{id}/participantes
      */
     public function participantes(int $id): void
     {
-        AuthMiddleware::authenticate();
+        AuthMiddleware::requirePermission('capacitaciones.ver');
         $participantes = $this->capacitacionModel->getParticipantes($id);
         Response::success($participantes);
     }
 
     /**
-     * Inscribir o agregar participante
      * POST /api/capacitaciones/{id}/participantes
      */
     public function agregarParticipante(int $id): void
     {
-        $user = AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requireAnyPermission(['capacitaciones.gestionar', 'capacitaciones.inscribirse']);
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
 
-        // Si se provee usuario_id y quien ejecuta es admin, se usa ese; de lo contrario, se inscribe a sí mismo
-        $usuarioId = ($user['rol'] === 'Administrador' && isset($input['usuario_id'])) 
-            ? (int)$input['usuario_id'] 
+        $usuarioId = (AuthMiddleware::hasPermission($user, 'capacitaciones.gestionar') && !empty($input['usuario_id']))
+            ? (int)$input['usuario_id']
             : $user['id'];
 
         $this->capacitacionModel->agregarParticipante($id, $usuarioId);
-        Response::success(null, 'Participante registrado exitosamente en la capacitación');
+        Audit::log($user['id'], 'INSCRIBIR', 'capacitaciones', $id, "Inscribió usuario #{$usuarioId}");
+
+        Response::success($this->capacitacionModel->getParticipantes($id), 'Participante registrado exitosamente en la capacitación');
+    }
+
+    /**
+     * PUT /api/capacitaciones/{id}/participantes/{usuarioId}
+     */
+    public function actualizarAsistenciaParticipante(int $id, int $usuarioId): void
+    {
+        $user = AuthMiddleware::requirePermission('capacitaciones.gestionar');
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $estado = $input['asistencia_estado'] ?? 'Asistió';
+
+        $this->capacitacionModel->actualizarEstadoParticipante($id, $usuarioId, $estado);
+        Audit::log($user['id'], 'ASISTENCIA_CAPACITACION', 'capacitaciones', $id, "Usuario #{$usuarioId} -> {$estado}");
+
+        Response::success($this->capacitacionModel->getParticipantes($id), 'Estado de asistencia actualizado');
     }
 }

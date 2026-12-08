@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Models\Asistencia;
 use App\Utils\Response;
+use App\Utils\Audit;
 use App\Middleware\AuthMiddleware;
 
 class AsistenciaController
@@ -16,31 +17,32 @@ class AsistenciaController
     }
 
     /**
-     * Listar asistencias (admite filtro ?fecha=YYYY-MM-DD)
      * GET /api/asistencias
      */
     public function index(): void
     {
-        $user = AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requireAnyPermission(['asistencias.ver_todas', 'asistencias.ver_propias']);
         $fecha = $_GET['fecha'] ?? null;
+        $usuarioIdFiltro = !empty($_GET['usuario_id']) ? (int)$_GET['usuario_id'] : null;
 
-        // Si es trabajador o cliente, ve solo sus asistencias salvo que sea Administrador
-        if ($user['rol'] !== 'Administrador') {
-            $asistencias = $this->asistenciaModel->getByUsuario($user['id']);
-        } else {
-            $asistencias = $this->asistenciaModel->getAll($fecha);
+        if (AuthMiddleware::hasPermission($user, 'asistencias.ver_todas')) {
+            if ($usuarioIdFiltro !== null) {
+                Response::success($this->asistenciaModel->getByUsuario($usuarioIdFiltro));
+                return;
+            }
+            Response::success($this->asistenciaModel->getAll($fecha));
+            return;
         }
 
-        Response::success($asistencias);
+        Response::success($this->asistenciaModel->getByUsuario($user['id']));
     }
 
     /**
-     * Marcar entrada del usuario actual
      * POST /api/asistencias/entrada
      */
     public function marcarEntrada(): void
     {
-        $user = AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requirePermission('asistencias.marcar');
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
 
         $hoy = date('Y-m-d');
@@ -57,16 +59,17 @@ class AsistenciaController
         $this->asistenciaModel->marcarEntrada($user['id'], $horaEntrada, $estado, $observaciones);
         $asistencia = $this->asistenciaModel->findByUsuarioAndFecha($user['id'], $hoy);
 
+        Audit::log($user['id'], 'MARCAR_ENTRADA', 'asistencias', (int)($asistencia['id'] ?? 0), "Entrada {$horaEntrada}");
+
         Response::success($asistencia, 'Entrada registrada correctamente', 201);
     }
 
     /**
-     * Marcar salida del usuario actual
      * POST /api/asistencias/salida
      */
     public function marcarSalida(): void
     {
-        $user = AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requirePermission('asistencias.marcar');
         $hoy = date('Y-m-d');
 
         $asistencia = $this->asistenciaModel->findByUsuarioAndFecha($user['id'], $hoy);
@@ -82,16 +85,46 @@ class AsistenciaController
         $this->asistenciaModel->marcarSalida($user['id'], $horaSalida);
         $asistenciaActualizada = $this->asistenciaModel->findByUsuarioAndFecha($user['id'], $hoy);
 
+        Audit::log($user['id'], 'MARCAR_SALIDA', 'asistencias', (int)($asistenciaActualizada['id'] ?? 0), "Salida {$horaSalida}");
+
         Response::success($asistenciaActualizada, 'Salida registrada satisfactoriamente');
     }
 
     /**
-     * Ver historial propio de asistencias
+     * POST /api/asistencias (Registro manual por RR.HH. / Admin)
+     */
+    public function storeManual(): void
+    {
+        $user = AuthMiddleware::requirePermission('asistencias.gestionar');
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+
+        $targetUserId = !empty($input['usuario_id']) ? (int)$input['usuario_id'] : 0;
+        $fecha = $input['fecha'] ?? date('Y-m-d');
+        $horaEntrada = $input['hora_entrada'] ?? date('H:i:s');
+        $estado = $input['estado'] ?? 'Presente';
+        $observaciones = $input['observaciones'] ?? null;
+
+        if ($targetUserId <= 0) {
+            Response::error('El trabajador (usuario_id) es obligatorio.', 422);
+        }
+
+        $this->asistenciaModel->marcarEntrada($targetUserId, $horaEntrada, $estado, $observaciones, $fecha);
+        if (!empty($input['hora_salida'])) {
+            $this->asistenciaModel->marcarSalida($targetUserId, $input['hora_salida'], $fecha);
+        }
+
+        $asistencia = $this->asistenciaModel->findByUsuarioAndFecha($targetUserId, $fecha);
+        Audit::log($user['id'], 'MANUAL_ASISTENCIA', 'asistencias', (int)($asistencia['id'] ?? 0), "Registro manual usuario #{$targetUserId}");
+
+        Response::success($asistencia, 'Asistencia registrada correctamente', 201);
+    }
+
+    /**
      * GET /api/asistencias/mi-historial
      */
     public function miHistorial(): void
     {
-        $user = AuthMiddleware::authenticate();
+        $user = AuthMiddleware::requireAnyPermission(['asistencias.ver_propias', 'asistencias.ver_todas']);
         $historial = $this->asistenciaModel->getByUsuario($user['id']);
         Response::success($historial);
     }

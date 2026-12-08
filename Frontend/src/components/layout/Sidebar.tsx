@@ -16,6 +16,9 @@ import {
   LogOut,
   X,
   MessageSquare,
+  DollarSign,
+  TrendingUp,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import Avatar from '../ui/Avatar';
@@ -30,10 +33,9 @@ interface MenuItem {
   path: string;
   label: string;
   icon: React.ReactNode;
-  roles: string[];
+  permissions?: string[];
 }
 
-// ── Contenido interno reutilizable ─────────────────────────────────────────
 interface ContentProps {
   isDark: boolean;
   user: ReturnType<typeof useAuth>['user'];
@@ -47,7 +49,6 @@ const SidebarContent: React.FC<ContentProps> = ({
   isDark, user, location, onClose, filteredMenuItems, handleLogout,
 }) => (
   <>
-    {/* ── Header ─────────────────────────────────────────────────── */}
     <div className={`p-5 border-b ${tc.border} shrink-0`}>
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-3">
@@ -63,7 +64,6 @@ const SidebarContent: React.FC<ContentProps> = ({
             <p className={`text-xs ${tc.textMuted}`}>Sistema de Gestión</p>
           </div>
         </div>
-        {/* Botón cerrar — solo en móvil */}
         <button
           onClick={onClose}
           className={`lg:hidden ${tc.navIconBtn} p-2`}
@@ -74,7 +74,6 @@ const SidebarContent: React.FC<ContentProps> = ({
       </div>
     </div>
 
-    {/* ── Navegación ─────────────────────────────────────────────── */}
     <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
       {filteredMenuItems.map((item) => {
         const isActive = location.pathname === item.path;
@@ -104,7 +103,6 @@ const SidebarContent: React.FC<ContentProps> = ({
       })}
     </nav>
 
-    {/* ── Usuario ─────────────────────────────────────────────────── */}
     <div className={`p-4 border-t ${tc.border} space-y-1 shrink-0`}>
       <Link
         to="/perfil"
@@ -117,7 +115,7 @@ const SidebarContent: React.FC<ContentProps> = ({
             {user?.nombre} {user?.apellidos}
           </p>
           <p className="text-xs text-light-accent dark:text-codaini-cyan truncate font-medium">
-            {user?.rol}
+            {user?.rolNombre || user?.rol}
           </p>
         </div>
       </Link>
@@ -132,29 +130,33 @@ const SidebarContent: React.FC<ContentProps> = ({
   </>
 );
 
-// ── Sidebar principal ───────────────────────────────────────────────────────
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, canAny } = useAuth();
   const { isDark } = useTheme();
   const location = useLocation();
 
+  const isCliente = user?.rolCodigo === 'cliente' || user?.rol === 'Cliente';
+
   const menuItems: MenuItem[] = [
-    { path: '/dashboard',      label: 'Dashboard',      icon: <LayoutDashboard className="w-5 h-5" />, roles: ['Administrador', 'Trabajador', 'Cliente'] },
-    { path: '/clientes',       label: 'Clientes',        icon: <Users className="w-5 h-5" />,           roles: ['Administrador'] },
-    { path: '/proyectos',      label: 'Proyectos',       icon: <Briefcase className="w-5 h-5" />,       roles: ['Administrador', 'Trabajador', 'Cliente'] },
-    { path: '/tareas',         label: 'Tareas',          icon: <CheckSquare className="w-5 h-5" />,     roles: ['Administrador', 'Trabajador', 'Cliente'] },
-    { path: '/usuarios',       label: 'Usuarios',        icon: <UserCog className="w-5 h-5" />,         roles: ['Administrador'] },
-    { path: '/trabajadores',   label: 'Trabajadores',    icon: <Users className="w-5 h-5" />,           roles: ['Administrador'] },
-    { path: '/asistencias',    label: 'Asistencias',     icon: <Clock className="w-5 h-5" />,           roles: ['Administrador', 'Trabajador'] },
-    { path: '/capacitaciones', label: 'Capacitaciones',  icon: <BookOpen className="w-5 h-5" />,        roles: ['Administrador', 'Trabajador'] },
-    { path: '/recordatorios',  label: 'Recordatorios',   icon: <Bell className="w-5 h-5" />,            roles: ['Administrador', 'Trabajador', 'Cliente'] },
-    { path: '/mensajeria',     label: 'Mensajería',      icon: <MessageSquare className="w-5 h-5" />,   roles: ['Administrador', 'Trabajador', 'Cliente'] },
-    { path: '/reportes',       label: 'Reportes',        icon: <BarChart3 className="w-5 h-5" />,       roles: ['Administrador'] },
-    { path: '/configuracion',  label: 'Configuración',   icon: <Settings className="w-5 h-5" />,        roles: ['Administrador', 'Trabajador', 'Cliente'] },
+    { path: '/dashboard',      label: 'Dashboard',                         icon: <LayoutDashboard className="w-5 h-5" />, permissions: ['dashboard.ver'] },
+    { path: '/clientes',       label: 'Clientes',                          icon: <Users className="w-5 h-5" />,           permissions: ['clientes.ver'] },
+    { path: '/comercial',      label: isCliente ? 'Mis Solicitudes' : 'Comercial y Ventas', icon: <TrendingUp className="w-5 h-5" />, permissions: ['comercial.ver'] },
+    { path: '/proyectos',      label: isCliente ? 'Mis Proyectos' : 'Proyectos',            icon: <Briefcase className="w-5 h-5" />,  permissions: ['proyectos.ver_todos', 'proyectos.ver_propios'] },
+    { path: '/tareas',         label: isCliente ? 'Avances y Entregas' : 'Tareas SCRUM',    icon: <CheckSquare className="w-5 h-5" />,permissions: ['tareas.ver_todas', 'tareas.ver_propias'] },
+    { path: '/finanzas',       label: 'Contabilidad',                      icon: <DollarSign className="w-5 h-5" />,      permissions: ['finanzas.ver'] },
+    { path: '/usuarios',       label: 'Usuarios',                          icon: <UserCog className="w-5 h-5" />,         permissions: ['usuarios.ver'] },
+    { path: '/trabajadores',   label: 'Personal / RR.HH.',                 icon: <Users className="w-5 h-5" />,           permissions: ['trabajadores.ver'] },
+    { path: '/asistencias',    label: 'Asistencias',                       icon: <Clock className="w-5 h-5" />,           permissions: ['asistencias.ver_todas', 'asistencias.ver_propias'] },
+    { path: '/capacitaciones', label: 'Capacitaciones',                    icon: <BookOpen className="w-5 h-5" />,        permissions: ['capacitaciones.ver'] },
+    { path: '/recordatorios',  label: 'Recordatorios',                     icon: <Bell className="w-5 h-5" /> },
+    { path: '/mensajeria',     label: 'Mensajería',                        icon: <MessageSquare className="w-5 h-5" /> },
+    { path: '/reportes',       label: 'Reportes',                          icon: <BarChart3 className="w-5 h-5" />,       permissions: ['reportes.ver'] },
+    { path: '/auditoria',      label: 'Auditoría',                         icon: <ShieldCheck className="w-5 h-5" />,     permissions: ['auditoria.ver'] },
+    { path: '/configuracion',  label: 'Configuración',                     icon: <Settings className="w-5 h-5" /> },
   ];
 
   const filteredMenuItems = menuItems.filter((item) =>
-    item.roles.includes(user?.rol || '')
+    !item.permissions || canAny(item.permissions)
   );
 
   const handleLogout = () => {
@@ -168,7 +170,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   return (
     <>
-      {/* ── DESKTOP: siempre visible, sticky ── */}
       <aside className={`
         hidden lg:flex lg:flex-col lg:w-72 lg:min-h-screen lg:h-screen lg:sticky lg:top-0 lg:shrink-0
         ${tc.sidebarBg} border-r ${tc.border}
@@ -176,11 +177,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         <SidebarContent {...contentProps} />
       </aside>
 
-      {/* ── MOBILE: overlay + slide ── */}
       <AnimatePresence>
         {isOpen && (
           <>
-            {/* Overlay */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -189,7 +188,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden"
               onClick={onClose}
             />
-            {/* Panel */}
             <motion.aside
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
