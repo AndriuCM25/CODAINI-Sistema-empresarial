@@ -37,12 +37,12 @@ CREATE TABLE IF NOT EXISTS rol_permiso (
 -- 2. AMPLIACIÓN DE TABLA usuarios
 -- ---------------------------------------------------------------------
 ALTER TABLE usuarios
-    ADD COLUMN apellidos VARCHAR(120) NULL AFTER nombre,
-    ADD COLUMN rol_id INT NULL AFTER rol,
-    ADD COLUMN cargo VARCHAR(100) NULL AFTER telefono,
-    ADD COLUMN area VARCHAR(100) NULL AFTER cargo,
-    ADD COLUMN cliente_id INT NULL AFTER area,
-    ADD COLUMN foto_perfil LONGTEXT NULL AFTER cliente_id;
+    ADD COLUMN apellidos VARCHAR(120) NULL,
+    ADD COLUMN rol_id INT NULL,
+    ADD COLUMN cargo VARCHAR(100) NULL,
+    ADD COLUMN area VARCHAR(100) NULL,
+    ADD COLUMN cliente_id INT NULL,
+    ADD COLUMN foto_perfil LONGTEXT NULL;
 
 ALTER TABLE usuarios
     ADD CONSTRAINT fk_usuarios_rol FOREIGN KEY (rol_id) REFERENCES roles(id) ON DELETE SET NULL ON UPDATE CASCADE;
@@ -84,14 +84,14 @@ CREATE TABLE IF NOT EXISTS sprints (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ALTER TABLE tareas
-    ADD COLUMN sprint_id INT NULL AFTER proyecto_id,
-    ADD COLUMN fase ENUM('Backlog', 'Por hacer', 'En progreso', 'En revisión', 'Hecho') NOT NULL DEFAULT 'Por hacer' AFTER estado,
-    ADD COLUMN tipo ENUM('Historia', 'Bug', 'Tarea', 'Épica', 'Subtarea') NOT NULL DEFAULT 'Tarea' AFTER fase,
-    ADD COLUMN repositorio VARCHAR(255) NULL AFTER tipo,
-    ADD COLUMN feature VARCHAR(150) NULL AFTER repositorio,
-    ADD COLUMN story_points INT NULL AFTER feature,
-    ADD COLUMN etiquetas VARCHAR(255) NULL AFTER story_points,
-    ADD COLUMN visible_cliente TINYINT(1) NOT NULL DEFAULT 0 AFTER etiquetas;
+    ADD COLUMN sprint_id INT NULL,
+    ADD COLUMN fase ENUM('Backlog', 'Por hacer', 'En progreso', 'En revisión', 'Hecho') NOT NULL DEFAULT 'Por hacer',
+    ADD COLUMN tipo ENUM('Historia', 'Bug', 'Tarea', 'Épica', 'Subtarea') NOT NULL DEFAULT 'Tarea',
+    ADD COLUMN repositorio VARCHAR(255) NULL,
+    ADD COLUMN feature VARCHAR(150) NULL,
+    ADD COLUMN story_points INT NULL,
+    ADD COLUMN etiquetas VARCHAR(255) NULL,
+    ADD COLUMN visible_cliente TINYINT(1) NOT NULL DEFAULT 0;
 
 ALTER TABLE tareas
     ADD CONSTRAINT fk_tareas_sprint FOREIGN KEY (sprint_id) REFERENCES sprints(id) ON DELETE SET NULL ON UPDATE CASCADE;
