@@ -159,16 +159,17 @@ CREATE TABLE capacitacion_participantes (
 
 -- =====================================================================
 -- DATOS SEMILLA (SEED DATA)
--- Contraseña para todos los usuarios de prueba: "Admin123*"
--- Hash Bcrypt generado: $2y$10$yXZYK5MQaWid3kd4ym4f.e.mLl.cROGYUEfmOiR8hxQNb.QXZY.6a
--- (Compatible con password_verify('Admin123*', hash))
+-- Contraseñas de prueba (hashes Bcrypt compatibles con password_verify):
+--   admin@codaini.com      -> admin123
+--   trabajador@codaini.com -> trabajador123
+--   cliente@codaini.com    -> cliente123
 -- =====================================================================
 
 INSERT INTO usuarios (id, nombre, email, password_hash, rol, telefono, estado) VALUES
-(1, 'Administrador CODAINI', 'admin@codaini.com', '$2y$10$yXZYK5MQaWid3kd4ym4f.e.mLl.cROGYUEfmOiR8hxQNb.QXZY.6a', 'Administrador', '+51 987654321', 'Activo'),
-(2, 'Juan Pérez (Desarrollador)', 'juan.perez@codaini.com', '$2y$10$yXZYK5MQaWid3kd4ym4f.e.mLl.cROGYUEfmOiR8hxQNb.QXZY.6a', 'Trabajador', '+51 912345678', 'Activo'),
-(3, 'María Gómez (Diseñadora)', 'maria.gomez@codaini.com', '$2y$10$yXZYK5MQaWid3kd4ym4f.e.mLl.cROGYUEfmOiR8hxQNb.QXZY.6a', 'Trabajador', '+51 923456789', 'Activo'),
-(4, 'Carlos Rodríguez (Cliente)', 'carlos.cliente@empresa.com', '$2y$10$yXZYK5MQaWid3kd4ym4f.e.mLl.cROGYUEfmOiR8hxQNb.QXZY.6a', 'Cliente', '+51 934567890', 'Activo');
+(1, 'Administrador CODAINI', 'admin@codaini.com', '$2y$10$RhaFrjuEys4ZzP9iJSaCEu5TydbGmw8tWOFxmrPUAA/QS17ByJkX.', 'Administrador', '+51 987654321', 'Activo'),
+(2, 'Trabajador CODAINI', 'trabajador@codaini.com', '$2y$10$9QO5hdCdf6RJI2SVJHGfteuy8S0KvUMJYJfKBcoQI0ShL.MSpCxM6', 'Trabajador', '+51 912345678', 'Activo'),
+(3, 'María Gómez (Diseñadora)', 'maria.gomez@codaini.com', '$2y$10$9QO5hdCdf6RJI2SVJHGfteuy8S0KvUMJYJfKBcoQI0ShL.MSpCxM6', 'Trabajador', '+51 923456789', 'Activo'),
+(4, 'Cliente CODAINI', 'cliente@codaini.com', '$2y$10$MFVbQEcT.or.HO9IEG3XA.WXd4w60VMzRAYIQCNKSwZZj1BRMuQIW', 'Cliente', '+51 934567890', 'Activo');
 
 INSERT INTO clientes (id, nombre_empresa, ruc, contacto_nombre, email, telefono, estado) VALUES
 (1, 'Innovatech Solutions S.A.C.', '20601234567', 'Carlos Rodríguez', 'contacto@innovatech.pe', '+51 934567890', 'Activo'),

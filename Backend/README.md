@@ -93,14 +93,12 @@ php -S 127.0.0.1:8000 index.php
 
 ## 🔑 Credenciales de Acceso Semilla
 
-Todos los usuarios de prueba tienen la contraseña: **`Admin123*`**
-
 | Rol | Correo Electrónico | Contraseña |
 | :--- | :--- | :--- |
-| **Administrador** | `admin@codaini.com` | `Admin123*` |
-| **Trabajador** | `juan.perez@codaini.com` | `Admin123*` |
-| **Trabajador** | `maria.gomez@codaini.com` | `Admin123*` |
-| **Cliente** | `carlos.cliente@empresa.com` | `Admin123*` |
+| **Administrador** | `admin@codaini.com` | `admin123` |
+| **Trabajador** | `trabajador@codaini.com` | `trabajador123` |
+| **Trabajador** | `maria.gomez@codaini.com` | `trabajador123` |
+| **Cliente** | `cliente@codaini.com` | `cliente123` |
 
 ---
 

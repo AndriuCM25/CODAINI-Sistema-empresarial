@@ -521,11 +521,11 @@ Supabase (PostgreSQL + Auth + Storage)
 
 | Rol | Email | Contraseña | Acceso |
 |-----|-------|------------|--------|
-| **Administrador** | `admin@codaini.com` | `123456` | Todas las páginas |
-| **Trabajador** | `carlos@codaini.com` | `123456` | Páginas de trabajador |
-| **Cliente** | `ana@empresa.com` | `123456` | Dashboard y perfil |
+| **Administrador** | `admin@codaini.com` | `admin123` | Todas las páginas |
+| **Trabajador** | `trabajador@codaini.com` | `trabajador123` | Páginas de trabajador |
+| **Cliente** | `cliente@codaini.com` | `cliente123` | Dashboard y perfil |
 
-> **Administrador principal:** Benjamín Infantes Salazar (`admin@codaini.com`)
+> **Administrador principal:** Administrador CODAINI (`admin@codaini.com`)
 
 ---
 
