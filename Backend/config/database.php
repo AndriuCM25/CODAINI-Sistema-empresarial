@@ -31,6 +31,16 @@ class Database
                 PDO::ATTR_EMULATE_PREPARES   => false,
             ];
 
+            // Soporte SSL/TLS opcional para bases de datos cloud (ej. TiDB Cloud)
+            $useSsl = filter_var($_ENV['DB_SSL'] ?? getenv('DB_SSL') ?: false, FILTER_VALIDATE_BOOLEAN);
+            if ($useSsl) {
+                $sslCa = $_ENV['DB_SSL_CA'] ?? getenv('DB_SSL_CA') ?: '/etc/ssl/certs/ca-certificates.crt';
+                if (file_exists($sslCa)) {
+                    $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+                }
+                $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = false;
+            }
+
             try {
                 self::$instance = new PDO($dsn, $user, $pass, $options);
             } catch (PDOException $e) {

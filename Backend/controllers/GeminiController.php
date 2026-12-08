@@ -16,7 +16,7 @@ class GeminiController
 
     public function __construct()
     {
-        $this->apiKey = $_ENV['GEMINI_API_KEY'] ?? getenv('GEMINI_API_KEY') ?? '';
+        $this->apiKey = (string)($_ENV['GEMINI_API_KEY'] ?? getenv('GEMINI_API_KEY') ?: '');
     }
 
     /**

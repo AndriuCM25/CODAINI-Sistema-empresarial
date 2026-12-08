@@ -89,8 +89,9 @@ $router = new Router();
 // -------------------------------------------------------------
 // Rutas de Salud y Diagnóstico
 // -------------------------------------------------------------
+$router->get('/', [AuthController::class, 'health']);
 $router->get('/api', [AuthController::class, 'health']);
-$router->get('/api/health', [AuthController::class, 'health']); 
+$router->get('/api/health', [AuthController::class, 'health']);
 
 // -------------------------------------------------------------
 // Rutas de Autenticación y Perfil

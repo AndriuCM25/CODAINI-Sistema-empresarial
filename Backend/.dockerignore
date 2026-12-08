@@ -1,0 +1,6 @@
+.env
+.env.*
+vendor/
+.git/
+services_python/
+README.md
