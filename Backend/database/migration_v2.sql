@@ -42,8 +42,12 @@ ALTER TABLE usuarios
     ADD COLUMN cargo VARCHAR(100) NULL AFTER telefono,
     ADD COLUMN area VARCHAR(100) NULL AFTER cargo,
     ADD COLUMN cliente_id INT NULL AFTER area,
-    ADD COLUMN foto_perfil LONGTEXT NULL AFTER cliente_id,
-    ADD CONSTRAINT fk_usuarios_rol FOREIGN KEY (rol_id) REFERENCES roles(id) ON DELETE SET NULL ON UPDATE CASCADE,
+    ADD COLUMN foto_perfil LONGTEXT NULL AFTER cliente_id;
+
+ALTER TABLE usuarios
+    ADD CONSTRAINT fk_usuarios_rol FOREIGN KEY (rol_id) REFERENCES roles(id) ON DELETE SET NULL ON UPDATE CASCADE;
+
+ALTER TABLE usuarios
     ADD CONSTRAINT fk_usuarios_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- ---------------------------------------------------------------------
@@ -87,7 +91,9 @@ ALTER TABLE tareas
     ADD COLUMN feature VARCHAR(150) NULL AFTER repositorio,
     ADD COLUMN story_points INT NULL AFTER feature,
     ADD COLUMN etiquetas VARCHAR(255) NULL AFTER story_points,
-    ADD COLUMN visible_cliente TINYINT(1) NOT NULL DEFAULT 0 AFTER etiquetas,
+    ADD COLUMN visible_cliente TINYINT(1) NOT NULL DEFAULT 0 AFTER etiquetas;
+
+ALTER TABLE tareas
     ADD CONSTRAINT fk_tareas_sprint FOREIGN KEY (sprint_id) REFERENCES sprints(id) ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- ---------------------------------------------------------------------
